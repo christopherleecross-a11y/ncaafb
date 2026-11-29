@@ -2904,8 +2904,12 @@ function drawPlayerTV(p, x, y, s){
     const sk = front ? p.skin : shade(p.skin, -0.2);
     ctx.strokeStyle = sk; ctx.lineWidth = 7.5*u; ctx.beginPath(); ctx.moveTo(ex, ey); ctx.lineTo(hx, hy); ctx.stroke();                 // forearm
     ctx.strokeStyle = sk; ctx.lineWidth = 8.5*u; ctx.beginPath(); ctx.moveTo(sh.x, sh.y); ctx.lineTo(ex, ey); ctx.stroke();               // upper arm
-    ctx.lineCap = 'butt'; ctx.strokeStyle = front ? t.c1 : shade(t.c1, -0.25); ctx.lineWidth = 10*u; ctx.beginPath(); ctx.moveTo(sh.x - Math.sin(ang)*3*u, sh.y - Math.cos(ang)*3*u); ctx.lineTo(sh.x + Math.sin(ang)*9*u, sh.y + Math.cos(ang)*9*u); ctx.stroke();  // sleeve
-    ctx.strokeStyle = t.c2; ctx.lineWidth = 10.5*u; ctx.beginPath(); ctx.moveTo(sh.x + Math.sin(ang)*7*u, sh.y + Math.cos(ang)*7*u); ctx.lineTo(sh.x + Math.sin(ang)*9*u, sh.y + Math.cos(ang)*9*u); ctx.stroke(); ctx.lineCap = 'round'; // sleeve stripe
+    const ax = Math.sin(ang), ay = Math.cos(ang);
+    ctx.lineCap = 'round'; ctx.strokeStyle = shade(t.c1, -0.4); ctx.lineWidth = 12.5*u; ctx.beginPath(); ctx.moveTo(sh.x - ax*1*u, sh.y - ay*1*u); ctx.lineTo(sh.x + ax*12.5*u, sh.y + ay*12.5*u); ctx.stroke();   // sleeve outline so the arm reads against the jersey
+    ctx.lineCap = 'butt'; ctx.strokeStyle = front ? t.c1 : shade(t.c1, -0.25); ctx.lineWidth = 10.5*u; ctx.beginPath(); ctx.moveTo(sh.x - ax*3*u, sh.y - ay*3*u); ctx.lineTo(sh.x + ax*13*u, sh.y + ay*13*u); ctx.stroke();   // sleeve
+    ctx.strokeStyle = front ? t.c2 : shade(t.c2, -0.25); ctx.lineWidth = 11*u; ctx.beginPath(); ctx.moveTo(sh.x + ax*10.5*u, sh.y + ay*10.5*u); ctx.lineTo(sh.x + ax*12.5*u, sh.y + ay*12.5*u); ctx.stroke(); ctx.lineCap = 'round';   // cuff stripe
+    if (front && u*100 > 18){ const nx = sh.x + ax*5.2*u, ny = sh.y + ay*5.2*u; ctx.save(); ctx.translate(nx, ny); ctx.scale(fd, 1);   // TV number, upright
+      ctx.font = '900 ' + (6.5*u) + 'px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = t.num; ctx.fillText(String(p.num), 0, 0); ctx.restore(); }
     ctx.fillStyle = front ? glove : shade(glove, -0.2); ctx.beginPath(); ctx.ellipse(hx, hy, 4.6*u, 5.4*u, -fa, 0, Math.PI*2); ctx.fill();  // glove
   };
   if (celeb || cheerB) arm(Math.PI*0.88, false, 0.1); else if (dive) arm(2.4, false, 0.15); else arm(-a*1.2, false);
@@ -2925,10 +2929,7 @@ function drawPlayerTV(p, x, y, s){
   }
   // neck
   ctx.fillStyle = shade(p.skin, -0.1); ctx.fillRect(-1*u, -88*u, 8*u, 5*u);
-  // number (drawn unmirrored)
-  if (u*100 > 22){ ctx.save(); ctx.scale(fd, 1); const nc = t.num; ctx.font = '900 ' + (20*u) + 'px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    if (!G.lowFx){ ctx.lineWidth = 2.4*u; ctx.strokeStyle = shade(t.c1, -0.45); ctx.strokeText(String(p.num), 1*u, -66*u); }
-    ctx.fillStyle = nc; ctx.fillText(String(p.num), 1*u, -66*u); ctx.restore(); }
+  // no number on the side of the jersey: from the sideline you see the small "TV numbers" on the sleeves (drawn with the arms)
   // helmet (always the team's real colors)
   { const t = TM(p.team);
   if (G.lowFx) ctx.fillStyle = helmet; else { const hg = ctx.createRadialGradient(0, -100*u, 1*u, 4*u, -95*u, 13*u); hg.addColorStop(0, shade(t.hc || t.c1, 0.45)); hg.addColorStop(0.45, helmet); hg.addColorStop(1, shade(t.hc || t.c1, -0.35)); ctx.fillStyle = hg; }
