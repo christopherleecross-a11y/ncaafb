@@ -739,6 +739,7 @@ function annPlay(){
     return; }
   if (P.isKick){
     const k = P.kick;
+    if (r.kind === 'fg' && k.pat){ if (k.good){ say(pick(['The extra point is good.', 'And the extra point is through.', 'Kick is good.']), 0, 1); say(scoreLine(off, 1), 1); } else say(pick(['The extra point is no good!', 'He missed the extra point!', 'Wide! The extra point is no good.']), 0, 2); return; }
     if (r.kind === 'fg'){ if (k.good){ say(pick(['The kick is up... and it is good!', 'Right down the middle!', 'It\'s good!']) + ' ' + lastName(k.kicker) + ' from ' + Math.round(k.dist) + ' yards.', 0, 2); say(scoreLine(off, 3), 1); }
                           else say(pick(['The kick is up... no good!', 'Wide! He missed it.', 'No good from ' + Math.round(k.dist) + '.']), 0, 2); return; }
     if (r.kind === 'tb'){ say(pick(['Into the end zone, touchback.', 'That one sails through the end zone. Touchback.', 'Downed in the end zone for a touchback.']), 0); return; }
@@ -1035,7 +1036,7 @@ function updateKick(dt){
     if (k.type === 'fg'){
       P.phase = 'dead'; P.deadT = 1.5; P.result = {kind:'fg'};
       for (const id of ['U','B']) refSignal(refOf(id), k.good ? 'td' : 'inc', 1.6, true);
-      flash(k.good ? "IT'S GOOD!" : 'NO GOOD', k.dist + '-yard try' + (k.short ? ' · short' : ''), 1.6); 
+      flash(k.good ? "IT'S GOOD!" : 'NO GOOD', k.pat ? 'Extra point' : k.dist + '-yard try' + (k.short ? ' · short' : ''), 1.6); 
       return;
     }
     if (k.onside){
@@ -1641,7 +1642,10 @@ function resolvePlay(){
   if (r.kind === 'onside'){ G.poss = r.team; G.los = clamp(ydOf(r.team, r.x), 1, 99); first(); G.ballY = clamp(r.y, HASH_L, HASH_R); }
   if (r.kind === 'tb'){ G.poss = def; G.los = P.kick.type === 'ko' ? 25 : 20; first(); G.ballY = FW/2; }
   else if (r.kind === 'fair'){ G.poss = def; G.los = clamp(ydOf(def, r.x), 1, 99); first(); G.ballY = clamp(r.y, HASH_L, HASH_R); runoff = 4; }
-  else if (r.kind === 'fg'){
+  else if (r.kind === 'fg' && P.kick.pat){
+    if (P.kick.good){ score(off, 1); } G.pendingKO = {team:off, from:35}; G.lastRunoff = 0;
+    afterPlay(); return;
+  } else if (r.kind === 'fg'){
     const k = P.kick;
     if (k.good){ score(off, 3); G.pendingKO = {team:off, from:35}; }
     else { G.poss = def; G.los = Math.max(20, 100 - (G.los - 7)); first(); G.ballY = FW/2; }
@@ -1686,6 +1690,10 @@ function endQuarter(){
   }
   G.quarter++; G.clock = G.qlen; flash('End of quarter ' + (G.quarter-1), '', 1.6); say('That is the end of the ' + ['', 'first', 'second', 'third'][G.quarter-1] + ' quarter. ' + scoreLine(), 0, 1); return true;
 }
+function setupPAT(t){
+  G.poss = t; G.los = 97; G.ballY = FW/2; G.down = 1; G.toGo = 3;
+  setupFG(); P.kick.pat = true; G.mode = 'play';
+}
 function kickPAT(t){
   const kp = TM(t).roster.K.kpw;
   if (Math.random() < 0.95 + (kp - 75)*0.002){ score(t, 1); flash('Extra point good', tname(t), 1.4); } else { flash('Extra point no good', '', 1.4); say('The extra point is no good!', 0, 1); }
@@ -1721,7 +1729,7 @@ function nextCall(){
   if (G.pendingPAT !== null && G.pendingPAT !== undefined){
     const t = G.pendingPAT; G.pendingPAT = null;
     if (HUMAN === t){ showChoice('pat'); return; }
-    if (cpuGoesForTwo(t)){ startTry(t); flash('Going for two', tname(t), 1.4); } else { kickPAT(t); }
+    if (cpuGoesForTwo(t)){ startTry(t); flash('Going for two', tname(t), 1.4); } else { setupPAT(t); return; }
   }
   if (G.pendingKO){
     const k = G.pendingKO;
@@ -2568,7 +2576,7 @@ function choosePlay(){
   if (UI.mode === 'pen'){ UI.mode = 'play'; decidePenalty(item.type === 'acc'); return; }
   if (UI.mode === 'pat'){
     if (item.type === 'two'){ startTry(HUMAN); UI.mode = 'play'; showPlayCall(); return; }
-    kickPAT(HUMAN); UI.mode = 'play'; nextCall(); return;
+    UI.mode = 'play'; setupPAT(HUMAN); return;
   }
   if (UI.mode === 'ko'){
     const k = G.pendingKO; G.pendingKO = null; UI.mode = 'play';
@@ -4003,7 +4011,7 @@ function drawHUD(top){
   ctx.fillStyle = 'rgba(0,0,0,.45)'; rrect(mx - midW/2 + 8, 6, midW - 16, 24, 6); ctx.fill();
   ctx.fillStyle = '#fff'; ctx.font = 'bold 17px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillText((G.quarter > 4 ? 'OT' : ['1ST','2ND','3RD','4TH'][G.quarter-1]) + '    ' + clockText() + (G.weather && G.weather !== 'clear' ? '   ' + {night:'☾', rain:'☂', snow:'❄'}[G.weather] : ''), mx, 18);
-  const dt = P && P.isKick && P.kick && P.kick.type === 'ko' ? 'KICKOFF' : (G.tryTeam !== null && G.tryTeam !== undefined) ? 'TWO-POINT TRY' : downText() + '  ·  ' + ballOnText();
+  const dt = P && P.isKick && P.kick && P.kick.pat ? 'EXTRA POINT' : P && P.isKick && P.kick && P.kick.type === 'ko' ? 'KICKOFF' : (G.tryTeam !== null && G.tryTeam !== undefined) ? 'TWO-POINT TRY' : downText() + '  ·  ' + ballOnText();
   ctx.font = 'bold 13px system-ui';
   const w = Math.min(midW - 16, ctx.measureText ? (ctx.measureText(dt).width || 160) + 24 : 200);
   ctx.fillStyle = '#ffd54a'; rrect(mx - w/2, 33, w, 20, 5); ctx.fill();
