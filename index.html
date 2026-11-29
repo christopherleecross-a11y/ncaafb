@@ -2854,6 +2854,78 @@ function uniform(team){
   u.stripe = dark(u.jersey) ? u.jersey : u.trim;
   return G.uniC[key] = Object.assign({}, t, {c1:u.jersey, c2:u.trim, pants:u.pants, num:u.num, stripe:u.stripe, jersey:u.jersey});
 }
+// Front / back view: big numbers on the chest or back, face mask toward the camera or helmet stripe down the back.
+function drawPlayerFB(p, x, y, s, u, t, front, pants, helmet, mask, carrying, spd, cheerB){
+  const T = TM(p.team), amp = Math.min(0.75, spd/6), run = amp > 0.05, ph = p.stride || 0;
+  const bob = run ? -Math.abs(Math.cos(ph))*5*u*(amp/0.75) : 0, hipY = -47*u + bob;
+  const glove = lum(t.c1) > 0.6 ? '#2a2a2a' : (lum(t.c2) > 0.75 ? '#f2f2f2' : t.c2), dk = shade(t.c1, -0.4);
+  ctx.save(); ctx.translate(x, y); ctx.lineCap = 'round';
+  if (cheerB) ctx.translate(0, -Math.abs(Math.sin(G.time*9 + ph))*9*u);
+  // legs: side by side; when running, each knee lifts toward the camera in turn
+  for (const sgn of [-1, 1]){
+    const lift = run ? Math.max(0, Math.sin(ph + (sgn > 0 ? 0 : Math.PI)))*(amp/0.75) : 0;
+    const hx = sgn*6.5*u, kx = sgn*7.5*u, ky = hipY + (22 - lift*12)*u, fx = sgn*7.5*u, fy = Math.min(0, -lift*15*u);
+    ctx.strokeStyle = pants; ctx.lineWidth = 12*u; ctx.beginPath(); ctx.moveTo(hx, hipY); ctx.lineTo(kx, ky); ctx.stroke();
+    if (!G.lowFx){ ctx.strokeStyle = t.stripe; ctx.lineWidth = 2*u; ctx.beginPath(); ctx.moveTo(hx + sgn*5*u, hipY + 2*u); ctx.lineTo(kx + sgn*5*u, ky - 3*u); ctx.stroke(); }   // pant stripe on the outside
+    ctx.strokeStyle = t.c1; ctx.lineWidth = 9*u; ctx.beginPath(); ctx.moveTo(kx, ky); ctx.lineTo(fx, fy); ctx.stroke();   // sock
+    if (!G.lowFx && front){ ctx.fillStyle = '#f4f4f4'; ctx.beginPath(); ctx.arc(kx, ky, 5*u, 0, Math.PI*2); ctx.fill(); }   // knee pad
+    ctx.fillStyle = '#111'; ctx.beginPath(); ctx.ellipse(fx, fy - 1*u, 5*u, 3.6*u, 0, 0, Math.PI*2); ctx.fill();   // cleat
+  }
+  ctx.translate(0, bob);
+  // arms hang at the sides and pump when running; a ball carrier tucks it in front
+  const arm = (sgn, tuck) => {
+    const sx = sgn*17*u, sy = -81*u, sw = run ? Math.sin(ph + (sgn > 0 ? Math.PI : 0))*(amp/0.75) : 0;
+    let ex = sgn*21*u, ey = -66*u, hx = sgn*20*u, hy = -52*u - (run ? 9*u + sw*7*u : 0);
+    if (tuck){ ex = sgn*19*u; ey = -68*u; hx = sgn*5*u; hy = -62*u; }
+    const sk = p.skin;
+    ctx.strokeStyle = sk; ctx.lineWidth = 7.5*u; ctx.beginPath(); ctx.moveTo(ex, ey); ctx.lineTo(hx, hy); ctx.stroke();
+    ctx.strokeStyle = sk; ctx.lineWidth = 8.5*u; ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ex, ey); ctx.stroke();
+    ctx.strokeStyle = dk; ctx.lineWidth = 12*u; ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + (ex - sx)*0.75, sy + (ey - sy)*0.75); ctx.stroke();   // sleeve outline
+    ctx.strokeStyle = t.c1; ctx.lineWidth = 10.5*u; ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + (ex - sx)*0.75, sy + (ey - sy)*0.75); ctx.stroke();   // sleeve
+    ctx.strokeStyle = t.c2; ctx.lineWidth = 10.5*u; ctx.lineCap = 'butt'; ctx.beginPath(); ctx.moveTo(sx + (ex - sx)*0.62, sy + (ey - sy)*0.62); ctx.lineTo(sx + (ex - sx)*0.75, sy + (ey - sy)*0.75); ctx.stroke(); ctx.lineCap = 'round';
+    ctx.fillStyle = glove; ctx.beginPath(); ctx.ellipse(hx, hy, 4.8*u, 5.4*u, 0, 0, Math.PI*2); ctx.fill();
+  };
+  // torso
+  ctx.fillStyle = t.c1; ctx.strokeStyle = dk; ctx.lineWidth = Math.max(1, 1.2*u);
+  ctx.beginPath(); ctx.moveTo(-19*u, -82*u); ctx.quadraticCurveTo(-19*u, -88*u, -12*u, -88*u); ctx.lineTo(12*u, -88*u); ctx.quadraticCurveTo(19*u, -88*u, 19*u, -82*u);
+  ctx.lineTo(13*u, -47*u); ctx.lineTo(-13*u, -47*u); ctx.closePath(); ctx.fill(); ctx.stroke();
+  if (!G.lowFx){ ctx.fillStyle = 'rgba(255,255,255,.10)'; ctx.fillRect(-13*u, -86*u, 7*u, 37*u); ctx.fillStyle = 'rgba(0,0,0,.10)'; ctx.fillRect(7*u, -86*u, 6*u, 37*u); }
+  ctx.fillStyle = t.c2; ctx.fillRect(-13*u, -51*u, 26*u, 3.5*u); ctx.fillStyle = shade(pants, -0.35); ctx.fillRect(-13*u, -47.5*u, 26*u, 2.5*u);
+  // shoulder pads
+  for (const sgn of [-1, 1]){ ctx.fillStyle = shade(t.c1, 0.08); ctx.beginPath(); ctx.ellipse(sgn*14*u, -84*u, 9*u, 6*u, 0, Math.PI, Math.PI*2); ctx.lineTo(sgn*14*u + 9*u, -81*u); ctx.lineTo(sgn*14*u - 9*u, -81*u); ctx.closePath(); ctx.fill(); ctx.strokeStyle = dk; ctx.stroke(); }
+  // collar
+  ctx.fillStyle = t.c2; ctx.beginPath();
+  if (front){ ctx.moveTo(-6*u, -88*u); ctx.lineTo(0, -80*u); ctx.lineTo(6*u, -88*u); ctx.lineTo(3.5*u, -88*u); ctx.lineTo(0, -83.5*u); ctx.lineTo(-3.5*u, -88*u); }
+  else ctx.ellipse(0, -88*u, 6*u, 2.2*u, 0, 0, Math.PI*2);
+  ctx.fill();
+  // the big number
+  if (u*100 > 16){ ctx.font = '900 ' + (21*u) + 'px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    if (!G.lowFx){ ctx.lineWidth = 2.4*u; ctx.strokeStyle = dk; ctx.strokeText(String(p.num), 0, -66*u); }
+    ctx.fillStyle = t.num; ctx.fillText(String(p.num), 0, -66*u); }
+  arm(-1, false); arm(1, carrying && front);
+  if (carrying){ if (front) drawBall(4*u, -63*u, s*0.9, 1.45, 0); else drawBall(20*u, -62*u, s*0.8, 1.2, 0); }
+  // neck + helmet
+  ctx.fillStyle = shade(p.skin, -0.1); ctx.fillRect(-4*u, -90*u, 8*u, 4*u);
+  const hc = T.hc || T.c1;
+  if (G.lowFx) ctx.fillStyle = helmet; else { const hg = ctx.createRadialGradient(-4*u, -103*u, 1*u, 0, -97*u, 13*u); hg.addColorStop(0, shade(hc, 0.45)); hg.addColorStop(0.45, helmet); hg.addColorStop(1, shade(hc, -0.35)); ctx.fillStyle = hg; }
+  ctx.beginPath(); ctx.ellipse(0, -97*u, 11.5*u, 12.5*u, 0, 0, Math.PI*2); ctx.fill();
+  const sc2 = Math.abs(lum(T.c2) - lum(hc)) < 0.12 ? T.c1 : T.c2, ns = teamStyle(T).stripes;
+  { const xs = ns === 1 ? [0] : ns === 2 ? [-1.6, 1.6] : [-2.4, 0, 2.4], ws = ns === 1 ? 3.2 : ns === 2 ? 1.3 : 1.2;
+    for (const sx of xs){ ctx.strokeStyle = sc2; ctx.lineWidth = ws*u; ctx.beginPath(); ctx.moveTo(sx*u, -109*u); ctx.quadraticCurveTo(sx*u, -100*u, sx*u, front ? -101*u : -86*u); ctx.stroke(); } }
+  if (front){
+    for (const sgn of [-1, 1]){ ctx.fillStyle = sc2; ctx.beginPath(); ctx.arc(sgn*10.5*u, -96*u, 2.2*u, 0, Math.PI*2); ctx.fill(); }   // side decals peeking out
+    ctx.fillStyle = p.skin; ctx.beginPath(); ctx.ellipse(0, -92*u, 7*u, 6.5*u, 0, 0, Math.PI*2); ctx.fill();   // face
+    const big = p.pos === 'OL' || p.pos === 'DL', mid = p.pos === 'LB' || p.pos === 'TE' || p.pos === 'RB';
+    if (!G.lowFx && !big && ((p.num || 0)*7 + p.team) % 5 === 0){ ctx.fillStyle = 'rgba(20,24,32,.85)'; ctx.fillRect(-7*u, -98*u, 14*u, 4.5*u); }   // visor
+    ctx.strokeStyle = mask; ctx.lineWidth = (big ? 2.1 : 1.8)*u; ctx.beginPath();
+    ctx.moveTo(-8*u, -93.5*u); ctx.lineTo(8*u, -93.5*u); ctx.moveTo(-7*u, -88.5*u); ctx.lineTo(7*u, -88.5*u);
+    if (mid || big){ ctx.moveTo(0, -93.5*u); ctx.lineTo(0, -86*u); }
+    if (big){ ctx.moveTo(-7.5*u, -91*u); ctx.lineTo(7.5*u, -91*u); ctx.moveTo(-4*u, -93.5*u); ctx.lineTo(-4*u, -86.5*u); ctx.moveTo(4*u, -93.5*u); ctx.lineTo(4*u, -86.5*u); }
+    ctx.moveTo(-8.5*u, -95*u); ctx.quadraticCurveTo(-9*u, -87*u, -4*u, -85*u); ctx.moveTo(8.5*u, -95*u); ctx.quadraticCurveTo(9*u, -87*u, 4*u, -85*u); ctx.stroke();
+  } else { ctx.fillStyle = 'rgba(0,0,0,.18)'; ctx.fillRect(-7*u, -88*u, 14*u, 2*u); }   // back of the helmet shell
+  ctx.fillStyle = 'rgba(255,255,255,.28)'; ctx.beginPath(); ctx.ellipse(-4*u, -103*u, 3.5*u, 2.5*u, -0.4, 0, Math.PI*2); ctx.fill();
+  ctx.restore();
+}
 function drawPlayerTV(p, x, y, s){
   const t = uniform(p.team), u = 2.6*s/100;               // u = one percent of player height
   if (Math.abs(Math.cos(p.face)) > 0.3) p.fside = Math.cos(p.face) >= 0 ? 1 : -1;
@@ -2869,6 +2941,12 @@ function drawPlayerTV(p, x, y, s){
   else { ctx.fillStyle = 'rgba(0,0,0,.32)'; ctx.beginPath(); ctx.ellipse(x + 6*u, y, (dive || down ? 55 : 30)*u, 8*u, 0, 0, Math.PI*2); ctx.fill(); }
   if (p.human){ ctx.strokeStyle = '#ffeb3b'; ctx.lineWidth = Math.max(2, 4*u); ctx.beginPath(); ctx.ellipse(x, y, 40*u, 12*u, 0, 0, Math.PI*2); ctx.stroke();
     if (p.stam < 0.99){ ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(x - 25*u, y - 118*u, 50*u, 5); ctx.fillStyle = '#ffeb3b'; ctx.fillRect(x - 25*u, y - 118*u, 50*u*p.stam, 5); } }
+  // which way is he facing on screen? (+y in field space points at the camera)
+  { const sn = Math.sin(p.face || 0);
+    if (dive || down || celeb) p.fv = 's';
+    else if (Math.abs(sn) > 0.72) p.fv = sn > 0 ? 'f' : 'b';
+    else if (Math.abs(sn) < 0.5 || !p.fv) p.fv = 's'; }
+  if (p.fv === 'f' || p.fv === 'b'){ drawPlayerFB(p, x, y, s, u, t, p.fv === 'f', pants, helmet, mask, carrying, spd, cheerB); return; }
   ctx.save(); ctx.translate(x, y);
   if (celeb || cheerB) ctx.translate(0, -Math.abs(Math.sin(G.time*9 + (p.stride || 0)))*(celeb ? 16 : 9)*u);
   if (dive){ ctx.rotate(fd*1.25); ctx.translate(0, 8*u); }
