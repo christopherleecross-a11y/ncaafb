@@ -93,7 +93,7 @@
     <section id="secMain">
       <div class="menu">
         <button class="mbtn" id="goEx"><b>Exhibition</b><small>Any two teams, one game</small></button>
-        <button class="mbtn" id="goSeason"><b>Season</b><small>10 games, then the title game</small></button>
+        <button class="mbtn" id="goSeason"><b>Season</b><small>12 games, title game, then bowls and the playoff</small></button>
         <button class="mbtn" id="goTeams"><b>Teams &amp; Rosters</b><small>Names, colors, players, ratings</small></button>
       </div>
       <div class="opts">
@@ -112,6 +112,13 @@
         <label>Announcers
           <select id="announce"><option value="voice">Voice + captions</option><option value="captions">Captions only</option><option value="off">Off</option></select>
         </label>
+        <label>Pete's voice (play-by-play)
+          <select id="voice0"></select>
+        </label>
+        <label>Gus's voice (analyst)
+          <select id="voice1"></select>
+        </label>
+        <label>&nbsp;<button class="btn alt" id="voiceTest" type="button">Test voices</button></label>
       </div>
       <details>
         <summary>Controls</summary>
@@ -645,18 +652,33 @@ function flash(msg, sub, t){ G.msg = msg; G.sub = sub || ''; G.msgT = t || 1.8; 
 const ANN = {q:[], speaking:false, voices:[], cur:null, capT:0};
 const pick = a => a[Math.floor(Math.random()*a.length)];
 const annMode = () => S.announce || 'voice';
-function annVoices(){
-  try {
-    const all = (window.speechSynthesis && speechSynthesis.getVoices()) || [];
-    let en = all.filter(v => /^en(-|_)?(US|GB|AU|CA)?/i.test(v.lang));
-    if (!en.length) en = all;
-    const score = v => (/natural|neural|online/i.test(v.name) ? 4 : 0) + (/US/i.test(v.lang) ? 2 : 0) + (/google|microsoft|samantha|alex|daniel|aaron|guy|davis|andrew|brian|christopher|eric|roger|steffan|tom/i.test(v.name) ? 1 : 0);
-    en.sort((a, b) => score(b) - score(a));
-    const male = en.filter(v => /guy|davis|andrew|brian|christopher|eric|roger|steffan|tom|daniel|aaron|alex|fred|male|david|mark|james|ryan/i.test(v.name));
-    const pbp = male[0] || en[0] || null, col = male.find(v => v !== pbp) || en.find(v => v !== pbp) || pbp;
-    ANN.voices = [pbp, col];
-  } catch(e){ ANN.voices = []; }
+// Voices vary by device. Rank them so the natural-sounding ones win: Edge's "Natural"/"Online" voices, Apple's
+// Premium/Enhanced voices, then Google's; the novelty Mac voices (Zarvox, Bells...) and old robotic ones are skipped.
+const NOVELTY = /albert|bad news|bahh|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|junior|ralph|kathy|fred|deranged|hysterical|pipe|princess|grandma|grandpa|rocko|shelley|flo|eddy|reed|sandy/i;
+function voiceScore(v){
+  const n = v.name;
+  return (/natural|neural/i.test(n) ? 50 : 0) + (/online/i.test(n) ? 20 : 0) + (/premium/i.test(n) ? 40 : 0) + (/enhanced/i.test(n) ? 30 : 0) + (/siri/i.test(n) ? 25 : 0) +
+         (/google/i.test(n) ? 15 : 0) + (/en[-_]US/i.test(v.lang) ? 4 : /en[-_](GB|AU|CA|IE)/i.test(v.lang) ? 2 : 0) + (v.localService === false ? 3 : 0) - (NOVELTY.test(n) ? 100 : 0);
 }
+function englishVoices(){
+  try { const all = (window.speechSynthesis && speechSynthesis.getVoices()) || []; let en = all.filter(v => /^en/i.test(v.lang) && !NOVELTY.test(v.name)); if (!en.length) en = all;
+    return en.slice().sort((a, b) => voiceScore(b) - voiceScore(a)); } catch(e){ return []; }
+}
+const MALE = /guy|davis|andrew|brian|christopher|eric|roger|steffan|tom|daniel|aaron|alex|david|mark|james|ryan|evan|nathan|noah|reed|rishi|oliver|arthur|male|jason|tony|ethan|liam|william|ken/i;
+function annVoices(){
+  const en = englishVoices(), byName = n => en.find(v => v.name === n);
+  const male = en.filter(v => MALE.test(v.name));
+  let pbp = byName(S.voice0) || male[0] || en[0] || null;
+  let col = byName(S.voice1) || male.find(v => v !== pbp && v.name.split(' ')[0] !== (pbp && pbp.name.split(' ')[0])) || en.find(v => v !== pbp) || pbp;
+  ANN.voices = [pbp, col];
+  fillVoicePickers(en);
+}
+function fillVoicePickers(en){
+  for (const k of [0, 1]){ const el = $('voice' + k); if (!el) continue;
+    const cur = ANN.voices[k] ? ANN.voices[k].name : '';
+    el.innerHTML = en.length ? en.map(v => '<option' + (v.name === cur ? ' selected' : '') + '>' + esc(v.name) + '</option>').join('') : '<option>No voices on this device</option>'; }
+}
+function testVoices(){ const keep = G.demo; G.demo = false; ANN.q = []; annStop(); say('Third and four from the forty. Mateer drops back... he throws deep... TOUCHDOWN Sooners!', 0, 1); say('What a throw. He put that one right on the money.', 1, 1); G.demo = keep; }
 if (window.speechSynthesis){ annVoices(); try { speechSynthesis.onvoiceschanged = annVoices; } catch(e){} }
 function lastName(p){ if (!p || !p.name) return ''; const w = p.name.split(' '); let n = w[w.length - 1]; if (/^(jr\.?|sr\.?|ii|iii|iv|v)$/i.test(n) && w.length > 2) n = w[w.length - 2]; return n; }
 function spot(team, yd){ yd = Math.round(yd); if (yd === 50) return 'midfield'; return yd < 50 ? (team === G.poss ? 'their own ' : 'the ' + tname(team) + ' ') + yd : 'the ' + tname(1 - team) + ' ' + (100 - yd); }
@@ -676,8 +698,9 @@ function annNext(){
   try {
     const u = new SpeechSynthesisUtterance(it.text), v = ANN.voices[it.who];
     if (v) u.voice = v;
-    u.rate = it.who ? 1.02 : (it.pri >= 2 ? 1.12 : 1.08); u.pitch = it.who ? 0.85 : (it.pri >= 2 ? 1.15 : 1.0); u.volume = 1;
-    if (ANN.voices[0] === ANN.voices[1] && it.who) u.pitch = 0.7;          // one voice on this device: drop the analyst's pitch
+    const nat = v && voiceScore(v) >= 25;
+    u.rate = it.who ? 1.0 : (it.pri >= 2 ? 1.1 : 1.04); u.pitch = nat ? 1 : (it.who ? 0.92 : (it.pri >= 2 ? 1.08 : 1)); u.volume = 1;
+    if (ANN.voices[0] === ANN.voices[1] && it.who) u.pitch = 0.88;          // one voice on this device: lower the analyst a touch
     ANN.speaking = true; CR.duck = 0.72; crowdBase(CR.base);
     const done = () => { if (ANN.cur !== it) return; ANN.speaking = false; ANN.cur = null; CR.duck = 1; crowdBase(CR.base); setTimeout(annNext, 120); };
     u.onend = done; u.onerror = done;
@@ -1975,6 +1998,9 @@ function initMenus(){
   $('diff').addEventListener('change', e => { S.diff = e.target.value; saveS(); });
   $('weather').addEventListener('change', e => { S.weather = e.target.value; saveS(); });
   $('announce').addEventListener('change', e => { S.announce = e.target.value; saveS(); if (S.announce !== 'voice') annStop(); });
+  for (const k of [0, 1]) $('voice' + k).addEventListener('change', e => { S['voice' + k] = e.target.value; saveS(); annVoices(); });
+  $('voiceTest').addEventListener('click', () => { annVoices(); testVoices(); });
+  annVoices();
   $('view').addEventListener('change', e => { S.view = e.target.value; saveS(); });
   for (const k of [0, 1]){
     $('exT'+k).addEventListener('change', e => { if (k === 0) S.ex.a = +e.target.value; else S.ex.b = +e.target.value; saveS(); refreshEx(); });
@@ -2233,23 +2259,69 @@ function noiseBuf(sec, pink){
     if (pink){ b0 = 0.99765*b0 + w*0.099; b1 = 0.963*b1 + w*0.2965; b2 = 0.57*b2 + w*1.0527; d[i] = (b0 + b1 + b2 + w*0.1848)*0.22; } else d[i] = w; }
   return buf;
 }
+// Crowd voices are rendered once, off-screen, from hundreds of synthetic voices (a buzzing vocal source shaped by
+// vowel formants), then mixed with a stadium-sized echo. That reads as people, not static.
+const VOWELS = {a:[[730, 1, 80], [1090, 0.55, 90], [2440, 0.25, 120]], e:[[530, 1, 70], [1840, 0.45, 100], [2480, 0.25, 120]], i:[[300, 1, 60], [2290, 0.35, 100], [3010, 0.2, 120]],
+  o:[[570, 1, 70], [840, 0.6, 80], [2410, 0.15, 120]], u:[[440, 1, 70], [1020, 0.4, 80], [2240, 0.12, 120]], ae:[[660, 1, 80], [1720, 0.5, 100], [2410, 0.25, 120]]};
+function impulse(oc, sec, decay){ const len = Math.floor(oc.sampleRate*sec), b = oc.createBuffer(2, len, oc.sampleRate);
+  for (let c = 0; c < 2; c++){ const d = b.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random()*2 - 1)*Math.pow(1 - i/len, decay); } return b; }
+async function renderCrowd(kind, sec){
+  const OC = window.OfflineAudioContext || window.webkitOfflineAudioContext; if (!OC) return null;
+  const sr = 32000, XF = kind === 'bed' ? 0.8 : 0, oc = new OC(2, Math.floor(sr*(sec + XF)), sr);
+  const bus = oc.createGain(), lp = oc.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = kind === 'bed' ? 3200 : 4800;
+  const verb = oc.createConvolver(); verb.buffer = impulse(oc, 2.2, 3.2); const wet = oc.createGain(), dry = oc.createGain();
+  wet.gain.value = kind === 'bed' ? 0.55 : 0.4; dry.gain.value = kind === 'bed' ? 0.5 : 0.75;
+  bus.connect(lp); lp.connect(dry); lp.connect(verb); verb.connect(wet); dry.connect(oc.destination); wet.connect(oc.destination);
+  const voice = (t0, dur, f0, f1, vow, lvl, pan, att, rel) => {
+    const o = oc.createOscillator(); o.type = 'sawtooth';
+    o.frequency.setValueAtTime(f0, t0); o.frequency.linearRampToValueAtTime(f1, t0 + dur);
+    const vib = oc.createOscillator(), vg = oc.createGain(); vib.frequency.value = 4 + Math.random()*3; vg.gain.value = f0*0.02; vib.connect(vg); vg.connect(o.frequency);
+    const env = oc.createGain(); env.gain.setValueAtTime(0, t0); env.gain.linearRampToValueAtTime(lvl, t0 + att); env.gain.setValueAtTime(lvl, Math.max(t0 + att, t0 + dur - rel)); env.gain.linearRampToValueAtTime(0, t0 + dur);
+    const p = oc.createStereoPanner ? oc.createStereoPanner() : null; if (p) p.pan.value = pan;
+    for (const [fq, g, bw] of VOWELS[vow]){ const f = oc.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = fq*(0.92 + Math.random()*0.16); f.Q.value = fq/bw; const fg = oc.createGain(); fg.gain.value = g*3; o.connect(f); f.connect(fg); fg.connect(env); }
+    env.connect(p || bus); if (p) p.connect(bus);
+    o.start(t0); vib.start(t0); o.stop(t0 + dur + 0.02); vib.stop(t0 + dur + 0.02);
+  };
+  const V = Object.keys(VOWELS), rnd = (a, b) => a + Math.random()*(b - a), who = () => Math.random() < 0.6 ? rnd(95, 150) : rnd(175, 260);
+  if (kind === 'bed'){                       // chatter: short syllables, many people, wrapped so the loop is seamless
+    const n = Math.floor(sec*34);
+    for (let i = 0; i < n; i++){ const t0 = Math.random()*(sec + XF - 0.3), d = rnd(0.09, 0.32), f = who(), lv = rnd(0.012, 0.035)*(Math.random() < 0.15 ? 2 : 1);
+      const args = [d, f, f*rnd(0.9, 1.12), V[Math.floor(Math.random()*V.length)], lv, rnd(-0.9, 0.9), 0.02, 0.06];
+      voice(t0, ...args); }
+  } else if (kind === 'roar'){               // "YEAHHH": people shouting, pitch jumping up then easing off
+    for (let i = 0; i < 150; i++){ const t0 = rnd(0, 0.35), d = rnd(1.4, sec - 0.3), f = who()*rnd(1.5, 1.9), vw = ['a', 'ae', 'e', 'o'][Math.floor(Math.random()*4)];
+      voice(t0, d, f, f*rnd(0.72, 0.9), vw, rnd(0.012, 0.03), rnd(-1, 1), rnd(0.06, 0.25), rnd(0.4, 1.2)); }
+    for (let i = 0; i < 40; i++){ const t0 = rnd(0.2, sec*0.6), d = rnd(0.25, 0.6), f = who()*2.1; voice(t0, d, f, f*1.15, 'u', rnd(0.01, 0.022), rnd(-1, 1), 0.04, 0.2); }   // "whoo!"
+  } else {                                   // "ohhhh": falling, deflated
+    for (let i = 0; i < 120; i++){ const t0 = rnd(0, 0.25), d = rnd(1.0, sec - 0.2), f = who()*rnd(1.15, 1.4); voice(t0, d, f, f*rnd(0.6, 0.75), Math.random() < 0.75 ? 'o' : 'u', rnd(0.012, 0.03), rnd(-1, 1), rnd(0.1, 0.3), rnd(0.5, 1)); }
+  }
+  // a little breath/air under it all
+  const nb = oc.createBuffer(1, Math.floor(sr*(sec + XF)), sr), nd = nb.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random()*2 - 1;
+  const ns = oc.createBufferSource(); ns.buffer = nb; const nf = oc.createBiquadFilter(); nf.type = 'bandpass'; nf.frequency.value = 900; nf.Q.value = 0.5;
+  const ng = oc.createGain(); ng.gain.value = kind === 'bed' ? 0.006 : 0.012; ns.connect(nf); nf.connect(ng); ng.connect(bus); ns.start(0);
+  const out = await oc.startRendering();
+  if (!XF) return out;
+  // seamless loop: fade the extra tail into the start, then trim it off
+  const N = Math.floor(sr*sec), F = Math.floor(sr*XF); let lp2 = null;
+  try { lp2 = new AudioBuffer({numberOfChannels:2, length:N, sampleRate:sr}); } catch(e){ try { lp2 = AC.createBuffer(2, N, sr); } catch(e2){} }
+  if (!lp2) return out;
+  for (let c = 0; c < 2; c++){ const src = out.getChannelData(c), dst = lp2.getChannelData(c); dst.set(src.subarray(0, N)); for (let i = 0; i < F; i++){ const k = i/F; dst[i] = src[i]*k + src[N + i]*(1 - k); } }
+  return lp2;
+}
 function startCrowd(){
   if (!AC || CR.master) return;
   try {
     CR.buf = noiseBuf(4, false); CR.pink = noiseBuf(6, true);
-    CR.master = AC.createGain(); CR.master.gain.value = 1; CR.master.connect(AC.destination);
+    CR.master = AC.createGain(); CR.master.gain.value = 1;
+    try { const cmp = AC.createDynamicsCompressor(); cmp.threshold.value = -14; cmp.ratio.value = 4; CR.master.connect(cmp); cmp.connect(AC.destination); } catch(e){ CR.master.connect(AC.destination); }
     CR.bed = AC.createGain(); CR.bed.gain.value = 0.0001; CR.bed.connect(CR.master); crowdGain = CR.bed;
-    // murmur: three voice bands, each slowly swelling and fading on its own
-    for (const [fq, q, lvl, rate] of [[320, 0.9, 0.55, 0.13], [650, 1.4, 0.75, 0.21], [1250, 1.6, 0.45, 0.34], [2400, 1.2, 0.12, 0.47]]){
-      const src = AC.createBufferSource(); src.buffer = CR.pink; src.loop = true;
-      const f = AC.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = fq; f.Q.value = q;
-      const g = AC.createGain(); g.gain.value = lvl;
-      const lfo = AC.createOscillator(), lg = AC.createGain(); lfo.frequency.value = rate; lg.gain.value = lvl*0.45; lfo.connect(lg); lg.connect(g.gain);
-      src.connect(f); f.connect(g); g.connect(CR.bed); src.start(0, Math.random()*5); lfo.start();
-    }
+    Promise.all([renderCrowd('bed', 12), renderCrowd('roar', 5.5), renderCrowd('groan', 3.2)]).then(([bed, roarB, groanB]) => {
+      CR.roarBuf = roarB; CR.groanBuf = groanB;
+      if (bed){ const src = AC.createBufferSource(); src.buffer = bed; src.loop = true; src.connect(CR.bed); src.start(); CR.bedSrc = src; }
+    }).catch(() => {});
   } catch(e){ CR.master = null; crowdGain = null; }
 }
-function bedLevel(){ return 0.22*CR.base*CR.duck; }
+function bedLevel(){ return 2.3*CR.base*CR.duck; }
 function setCrowd(on){ if (!CR.bed || !AC) return; try { CR.bed.gain.setTargetAtTime(on ? bedLevel() : 0.0001, AC.currentTime, 0.6); } catch(e){} }
 function crowdBase(v){ CR.base = v; if (CR.bed && AC && !G.demo && G.mode !== 'over') try { CR.bed.gain.setTargetAtTime(bedLevel(), AC.currentTime, 0.8); } catch(e){} }
 function swell(level){                 // quick bump of the bed (level ~0.1-0.25 from older callers)
@@ -2262,12 +2334,12 @@ function roar(amt, dur){
   if (!CR.master || !AC || G.demo || amt <= 0) return;
   try {
     const t = AC.currentTime; dur = dur || 1.4 + amt*2.6;
-    const src = AC.createBufferSource(); src.buffer = CR.pink; src.loop = true;
-    const out = AC.createGain(); out.connect(CR.master);
-    for (const [fq, q, lv] of [[750, 2.2, 1], [1150, 2.6, 0.8], [2600, 1.5, 0.35], [300, 1, 0.5]]){ const f = AC.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = fq*(0.95 + Math.random()*0.1); f.Q.value = q; const g = AC.createGain(); g.gain.value = lv; src.connect(f); f.connect(g); g.connect(out); }
-    const pk = 0.55*amt + 0.08;
-    out.gain.setValueAtTime(0.0001, t); out.gain.exponentialRampToValueAtTime(pk, t + 0.18 + 0.15*(1 - amt)); out.gain.setTargetAtTime(pk*0.7, t + 0.6, dur*0.35); out.gain.setTargetAtTime(0.0001, t + dur*0.75, dur*0.22);
-    src.start(t, Math.random()*5); src.stop(t + dur*1.6);
+    if (!CR.roarBuf) return;
+    const src = AC.createBufferSource(); src.buffer = CR.roarBuf; src.playbackRate.value = 0.94 + Math.random()*0.12;
+    const out = AC.createGain(); out.connect(CR.master); src.connect(out);
+    const pk = 3.0*amt + 0.3, len = Math.min(dur, CR.roarBuf.duration - 0.2);
+    out.gain.setValueAtTime(pk, t); out.gain.setTargetAtTime(0.0001, t + len*0.8, len*0.18);
+    src.start(t); src.stop(t + CR.roarBuf.duration);
     // whistles
     const nW = Math.round(amt*amt*6);
     for (let i = 0; i < nW; i++){ const st = t + 0.2 + Math.random()*dur*0.6, o = AC.createOscillator(), g = AC.createGain(), f0 = 1700 + Math.random()*1100, d = 0.35 + Math.random()*0.6;
@@ -2283,14 +2355,9 @@ function roar(amt, dur){
 }
 // a groan: a falling "ohhh"
 function groan(amt){
-  if (!CR.master || !AC || G.demo || amt <= 0) return;
-  try {
-    const t = AC.currentTime, dur = 1.1 + amt*0.9, src = AC.createBufferSource(); src.buffer = CR.pink; src.loop = true;
-    const f = AC.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 2.4; f.frequency.setValueAtTime(560, t); f.frequency.exponentialRampToValueAtTime(330, t + dur);
-    const f2 = AC.createBiquadFilter(); f2.type = 'bandpass'; f2.Q.value = 2.2; f2.frequency.setValueAtTime(900, t); f2.frequency.exponentialRampToValueAtTime(620, t + dur);
-    const g = AC.createGain(), pk = 0.75*amt + 0.08; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(pk, t + 0.25); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    src.connect(f); src.connect(f2); f.connect(g); f2.connect(g); g.connect(CR.master); src.start(t, Math.random()*5); src.stop(t + dur + 0.1);
-  } catch(e){}
+  if (!CR.master || !AC || G.demo || amt <= 0 || !CR.groanBuf) return;
+  try { const t = AC.currentTime, src = AC.createBufferSource(); src.buffer = CR.groanBuf; src.playbackRate.value = 0.95 + Math.random()*0.1;
+    const g = AC.createGain(); g.gain.value = 2.0*amt + 0.2; src.connect(g); g.connect(CR.master); src.start(t); } catch(e){}
 }
 // good for the home team -> roar; good for the visitors -> groan (with a few away fans cheering)
 function fans(team, amt){ if (team === 0){ roar(amt); swell(amt*0.15); } else { groan(Math.min(1, amt*0.9)); if (amt >= 0.5) setTimeout(() => roar(amt*0.25, 1.6), 150); } }
