@@ -678,8 +678,8 @@ function annNext(){
     if (v) u.voice = v;
     u.rate = it.who ? 1.02 : (it.pri >= 2 ? 1.12 : 1.08); u.pitch = it.who ? 0.85 : (it.pri >= 2 ? 1.15 : 1.0); u.volume = 1;
     if (ANN.voices[0] === ANN.voices[1] && it.who) u.pitch = 0.7;          // one voice on this device: drop the analyst's pitch
-    ANN.speaking = true;
-    const done = () => { if (ANN.cur !== it) return; ANN.speaking = false; ANN.cur = null; setTimeout(annNext, 120); };
+    ANN.speaking = true; CR.duck = 0.72; crowdBase(CR.base);
+    const done = () => { if (ANN.cur !== it) return; ANN.speaking = false; ANN.cur = null; CR.duck = 1; crowdBase(CR.base); setTimeout(annNext, 120); };
     u.onend = done; u.onerror = done;
     speechSynthesis.speak(u);
     setTimeout(done, 1500 + it.text.length*95);                                // safety net if onend never fires
@@ -989,7 +989,7 @@ function updateKick(dt){
     k.done = true;
     if (k.type === 'fg'){
       P.phase = 'dead'; P.deadT = 1.5; P.result = {kind:'fg'};
-      flash(k.good ? "IT'S GOOD!" : 'NO GOOD', k.dist + '-yard try' + (k.short ? ' · short' : ''), 1.6); if (k.good){ cheer(); swell(0.15); }
+      flash(k.good ? "IT'S GOOD!" : 'NO GOOD', k.dist + '-yard try' + (k.short ? ' · short' : ''), 1.6); 
       return;
     }
     if (k.onside){
@@ -998,7 +998,7 @@ function updateKick(dt){
       const kickRec = Math.random() < 0.24 + (near && near.team === P.off ? 0.1 : 0);
       const team = kickRec ? P.off : P.def;
       P.phase = 'dead'; P.deadT = 1.8; P.result = {kind:'onside', team, x:k.to.x, y:k.to.y};
-      flash(kickRec ? 'RECOVERED!' : 'Onside kick fails', tname(team) + ' ball', 1.8); if (kickRec) cheer();
+      flash(kickRec ? 'RECOVERED!' : 'Onside kick fails', tname(team) + ' ball', 1.8); 
       return;
     }
     const tbLine = k.type === 'ko' ? 103 : 100;
@@ -1312,7 +1312,7 @@ function resolveCatch(){
 function caught(r){ P.ball = {state:'held', holder:r, x:r.x, y:r.y, h:0}; r.route = null; P.catcher = r; if (HUMAN === r.team) setHuman(r); }
 function intercept(d){
   P.ball = {state:'held', holder:d, x:d.x, y:d.y, h:0};
-  P.turnover = true; flash('INTERCEPTED!', d.name, 1.6); swell(0.12); annLive('int', d);
+  P.turnover = true; flash('INTERCEPTED!', d.name, 1.6); swell(0.12); annLive('int', d); fans(d.team, 0.9);
   if (P.passer) stat(P.passer).pint++; stat(d).int++;
   if (HUMAN === d.team) setHuman(d);
   else if (HUMAN >= 0){ let best = null, bd = 99; for (const p of P.players){ if (p.team !== HUMAN) continue; const x = dist(p, d); if (x < bd){ bd = x; best = p; } } setHuman(best); }
@@ -1355,11 +1355,11 @@ function checkCarrier(){
 function fumble(car, by){
   P.ball = {state:'loose', team:car.team, x:car.x, y:car.y, h:0.8, vh:3, vx:car.vx*0.4 + rand(-2.5, 2.5), vy:car.vy*0.4 + rand(-2.5, 2.5), t:0};
   P.fumbler = car; car.stunT = 0.7; if (by) stat(by).ff = (stat(by).ff || 0) + 1;
-  flash('FUMBLE!', '', 1.4); hitSound(); swell(0.1); annLive('fumble', car);
+  flash('FUMBLE!', '', 1.4); hitSound(); swell(0.1); annLive('fumble', car); fans(1 - car.team, 0.45);
 }
 function recover(p){
   P.ball = {state:'held', holder:p, x:p.x, y:p.y, h:0};
-  if (p.team !== P.fumbler.team){ P.turnover = true; flash('RECOVERED!', tname(p.team) + ' · ' + p.name, 1.6); annLive('recover', p); stat(p).fr = (stat(p).fr || 0) + 1; }
+  if (p.team !== P.fumbler.team){ P.turnover = true; flash('RECOVERED!', tname(p.team) + ' · ' + p.name, 1.6); annLive('recover', p); fans(p.team, 0.8); stat(p).fr = (stat(p).fr || 0) + 1; }
   else flash('Recovered', tname(p.team) + ' keeps it', 1.2);
   if (HUMAN === p.team) setHuman(p);
   else if (HUMAN >= 0){ let best = null, bd = 99; for (const q of P.players){ if (q.team !== HUMAN) continue; const x = dist(q, p); if (x < bd){ bd = x; best = q; } } setHuman(best); }
@@ -1457,8 +1457,7 @@ function endPlay(kind, why, tackler){
   else {
     P.result = {kind, team:car.team, x:car.x, y:car.y, by:car, tackler};
     if (kind === 'tackle') hitSound();
-    if (kind === 'td') swell(0.22);
-    if (kind === 'td'){ flash('TOUCHDOWN!', car.name + ' · ' + tname(car.team), 2.2); cheer(); if (!G.demo) spawnConfetti(car.team); }
+    if (kind === 'td'){ flash('TOUCHDOWN!', car.name + ' · ' + tname(car.team), 2.2); cheer(car.team); if (!G.demo) spawnConfetti(car.team); }
     if (kind === 'tackle') spawnTurf(car.x, car.y, 12);
     if (car === P.qb && !P.isKick && !P.turnover && P.op.type !== 'kneel' && ydOf(P.off, car.x) <= G.los && kind === 'tackle') flash('SACK!', '', 1.3);
   }
@@ -1484,10 +1483,11 @@ function resolvePlay(){
   let runoff = 0;
   G.pendingKO = null;
   try { annPlay(); } catch(e){}
+  try { crowdPlay(); } catch(e){}
   recordStats();
   if (G.tryTeam !== null && G.tryTeam !== undefined){
     const t = G.tryTeam; G.tryTeam = null;
-    if (r.kind === 'td' && r.team === t){ score(t, 2); flash('TWO-POINT TRY GOOD!', tname(t), 1.8); cheer(); }
+    if (r.kind === 'td' && r.team === t){ score(t, 2); flash('TWO-POINT TRY GOOD!', tname(t), 1.8); }
     else flash('Two-point try fails', '', 1.6);
     G.pendingKO = {team:t, from:35}; G.lastRunoff = 0;
     afterPlay(); return;
@@ -1507,7 +1507,7 @@ function resolvePlay(){
       score(team, 6);
       if (!G.ot) G.pendingPAT = team;
     } else if (yd <= 0){
-      if (team === off && !P.turnover){ score(def, 2); flash('SAFETY!', tname(def) + ' +2', 1.8); say('Tackled in the end zone! That is a safety!', 0, 2); G.pendingKO = {team:off, from:20}; }
+      if (team === off && !P.turnover){ score(def, 2); flash('SAFETY!', tname(def) + ' +2', 1.8); say('Tackled in the end zone! That is a safety!', 0, 2); fans(def, 0.85); G.pendingKO = {team:off, from:20}; }
       else { flash('Touchback', '', 1.2); G.poss = team; G.los = P.isKick && P.kick.type === 'ko' ? 25 : 20; first(); G.ballY = FW/2; }
     } else if (team !== off){
       G.poss = team; G.los = clamp(yd, 1, 99); first(); G.ballY = clamp(r.y, HASH_L, HASH_R);
@@ -1520,7 +1520,7 @@ function resolvePlay(){
     }
   }
   const before = G.clock; G.clock = Math.max(0, G.clock - runoff); G.lastRunoff = before - G.clock;
-  try { annSituation(); } catch(e){}
+  try { annSituation(); crowdSituation(); } catch(e){}
   afterPlay();
 }
 function afterPlay(){
@@ -2220,22 +2220,105 @@ function whistle(){
     o.connect(g); g.connect(AC.destination); o.start(t); l.start(t); o.stop(t+0.4); l.stop(t+0.4);
   } catch(e){}
 }
-let crowdGain = null;
-function startCrowd(){
-  if (!AC || crowdGain) return;
-  try {
-    const len = AC.sampleRate*3, buf = AC.createBuffer(1, len, AC.sampleRate), d = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) d[i] = Math.random()*2 - 1;
-    const src = AC.createBufferSource(); src.buffer = buf; src.loop = true;
-    const f = AC.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 700; f.Q.value = 0.4;
-    crowdGain = AC.createGain(); crowdGain.gain.value = 0.0001;
-    src.connect(f); f.connect(crowdGain); crowdGain.connect(AC.destination); src.start();
-  } catch(e){ crowdGain = null; }
+// ---------------------------------------------------------------- crowd
+// Home fans = team 0. A murmuring bed that breathes, plus roars (with whistles and clapping) and groans on top.
+let crowdGain = null;                 // bed level (kept for older callers)
+const CR = {master:null, bed:null, buf:null, pink:null, base:0.5, duck:1};
+function noiseBuf(sec, pink){
+  const len = Math.floor(AC.sampleRate*sec), buf = AC.createBuffer(1, len, AC.sampleRate), d = buf.getChannelData(0);
+  let b0 = 0, b1 = 0, b2 = 0;
+  for (let i = 0; i < len; i++){ const w = Math.random()*2 - 1;
+    if (pink){ b0 = 0.99765*b0 + w*0.099; b1 = 0.963*b1 + w*0.2965; b2 = 0.57*b2 + w*1.0527; d[i] = (b0 + b1 + b2 + w*0.1848)*0.22; } else d[i] = w; }
+  return buf;
 }
-function setCrowd(on){ if (!crowdGain || !AC) return; try { crowdGain.gain.setTargetAtTime(on ? 0.022 : 0.0001, AC.currentTime, 0.5); } catch(e){} }
-function swell(level){
-  if (!crowdGain || !AC || G.demo) return;
-  try { const t = AC.currentTime; crowdGain.gain.cancelScheduledValues(t); crowdGain.gain.setValueAtTime(crowdGain.gain.value, t); crowdGain.gain.linearRampToValueAtTime(level, t + 0.25); crowdGain.gain.setTargetAtTime(0.022, t + 0.6, 1.2); } catch(e){}
+function startCrowd(){
+  if (!AC || CR.master) return;
+  try {
+    CR.buf = noiseBuf(4, false); CR.pink = noiseBuf(6, true);
+    CR.master = AC.createGain(); CR.master.gain.value = 1; CR.master.connect(AC.destination);
+    CR.bed = AC.createGain(); CR.bed.gain.value = 0.0001; CR.bed.connect(CR.master); crowdGain = CR.bed;
+    // murmur: three voice bands, each slowly swelling and fading on its own
+    for (const [fq, q, lvl, rate] of [[320, 0.9, 0.55, 0.13], [650, 1.4, 0.75, 0.21], [1250, 1.6, 0.45, 0.34], [2400, 1.2, 0.12, 0.47]]){
+      const src = AC.createBufferSource(); src.buffer = CR.pink; src.loop = true;
+      const f = AC.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = fq; f.Q.value = q;
+      const g = AC.createGain(); g.gain.value = lvl;
+      const lfo = AC.createOscillator(), lg = AC.createGain(); lfo.frequency.value = rate; lg.gain.value = lvl*0.45; lfo.connect(lg); lg.connect(g.gain);
+      src.connect(f); f.connect(g); g.connect(CR.bed); src.start(0, Math.random()*5); lfo.start();
+    }
+  } catch(e){ CR.master = null; crowdGain = null; }
+}
+function bedLevel(){ return 0.22*CR.base*CR.duck; }
+function setCrowd(on){ if (!CR.bed || !AC) return; try { CR.bed.gain.setTargetAtTime(on ? bedLevel() : 0.0001, AC.currentTime, 0.6); } catch(e){} }
+function crowdBase(v){ CR.base = v; if (CR.bed && AC && !G.demo && G.mode !== 'over') try { CR.bed.gain.setTargetAtTime(bedLevel(), AC.currentTime, 0.8); } catch(e){} }
+function swell(level){                 // quick bump of the bed (level ~0.1-0.25 from older callers)
+  if (!CR.bed || !AC || G.demo) return;
+  try { const t = AC.currentTime, v = bedLevel()*(1 + level*10); CR.bed.gain.cancelScheduledValues(t); CR.bed.gain.setValueAtTime(CR.bed.gain.value, t);
+    CR.bed.gain.linearRampToValueAtTime(v, t + 0.25); CR.bed.gain.setTargetAtTime(bedLevel(), t + 0.8, 1.4); } catch(e){}
+}
+// a roar: vowel-shaped noise, whistles and scattered claps; amt 0..1
+function roar(amt, dur){
+  if (!CR.master || !AC || G.demo || amt <= 0) return;
+  try {
+    const t = AC.currentTime; dur = dur || 1.4 + amt*2.6;
+    const src = AC.createBufferSource(); src.buffer = CR.pink; src.loop = true;
+    const out = AC.createGain(); out.connect(CR.master);
+    for (const [fq, q, lv] of [[750, 2.2, 1], [1150, 2.6, 0.8], [2600, 1.5, 0.35], [300, 1, 0.5]]){ const f = AC.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = fq*(0.95 + Math.random()*0.1); f.Q.value = q; const g = AC.createGain(); g.gain.value = lv; src.connect(f); f.connect(g); g.connect(out); }
+    const pk = 0.55*amt + 0.08;
+    out.gain.setValueAtTime(0.0001, t); out.gain.exponentialRampToValueAtTime(pk, t + 0.18 + 0.15*(1 - amt)); out.gain.setTargetAtTime(pk*0.7, t + 0.6, dur*0.35); out.gain.setTargetAtTime(0.0001, t + dur*0.75, dur*0.22);
+    src.start(t, Math.random()*5); src.stop(t + dur*1.6);
+    // whistles
+    const nW = Math.round(amt*amt*6);
+    for (let i = 0; i < nW; i++){ const st = t + 0.2 + Math.random()*dur*0.6, o = AC.createOscillator(), g = AC.createGain(), f0 = 1700 + Math.random()*1100, d = 0.35 + Math.random()*0.6;
+      o.type = 'sine'; o.frequency.setValueAtTime(f0*0.85, st); o.frequency.linearRampToValueAtTime(f0, st + 0.12); if (Math.random() < 0.5) o.frequency.linearRampToValueAtTime(f0*0.8, st + d);
+      g.gain.setValueAtTime(0.0001, st); g.gain.exponentialRampToValueAtTime(0.018 + 0.02*Math.random(), st + 0.05); g.gain.exponentialRampToValueAtTime(0.0001, st + d);
+      o.connect(g); g.connect(CR.master); o.start(st); o.stop(st + d + 0.05); }
+    // claps: one buffer of scattered hand-claps
+    if (amt >= 0.35){ const cd = dur*0.9, len = Math.floor(AC.sampleRate*cd), buf = AC.createBuffer(1, len, AC.sampleRate), dd = buf.getChannelData(0), n = Math.floor(cd*(40 + amt*90));
+      for (let k = 0; k < n; k++){ const p = Math.floor(Math.random()*len*0.9), L = Math.floor(AC.sampleRate*0.012), a = 0.3 + Math.random()*0.7, fade = 1 - p/len; for (let j = 0; j < L && p + j < len; j++) dd[p + j] += (Math.random()*2 - 1)*a*fade*Math.exp(-j/(L*0.25)); }
+      const cs = AC.createBufferSource(); cs.buffer = buf; const cf = AC.createBiquadFilter(); cf.type = 'bandpass'; cf.frequency.value = 1500; cf.Q.value = 0.8; const cg = AC.createGain(); cg.gain.value = 0.05 + amt*0.07;
+      cs.connect(cf); cf.connect(cg); cg.connect(CR.master); cs.start(t + 0.15); }
+  } catch(e){}
+}
+// a groan: a falling "ohhh"
+function groan(amt){
+  if (!CR.master || !AC || G.demo || amt <= 0) return;
+  try {
+    const t = AC.currentTime, dur = 1.1 + amt*0.9, src = AC.createBufferSource(); src.buffer = CR.pink; src.loop = true;
+    const f = AC.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 2.4; f.frequency.setValueAtTime(560, t); f.frequency.exponentialRampToValueAtTime(330, t + dur);
+    const f2 = AC.createBiquadFilter(); f2.type = 'bandpass'; f2.Q.value = 2.2; f2.frequency.setValueAtTime(900, t); f2.frequency.exponentialRampToValueAtTime(620, t + dur);
+    const g = AC.createGain(), pk = 0.75*amt + 0.08; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(pk, t + 0.25); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(f); src.connect(f2); f.connect(g); f2.connect(g); g.connect(CR.master); src.start(t, Math.random()*5); src.stop(t + dur + 0.1);
+  } catch(e){}
+}
+// good for the home team -> roar; good for the visitors -> groan (with a few away fans cheering)
+function fans(team, amt){ if (team === 0){ roar(amt); swell(amt*0.15); } else { groan(Math.min(1, amt*0.9)); if (amt >= 0.5) setTimeout(() => roar(amt*0.25, 1.6), 150); } }
+function crowdPlay(){
+  const r = P.result; if (!r || G.demo) return;
+  const off = P.off, def = P.def;
+  if (G.tryTeam !== null && G.tryTeam !== undefined){ if (r.kind === 'td' && r.team === G.tryTeam) fans(G.tryTeam, 0.7); else fans(1 - G.tryTeam, 0.5); return; }
+  if (P.isKick){
+    if (r.kind === 'fg'){ if (P.kick.good) fans(off, 0.7); else fans(def, 0.65); return; }
+    if (r.kind === 'onside'){ fans(r.team, 0.8); return; }
+    if (r.kind === 'td') return;                          // roared live at the score
+    if (r.by){ const yd = ydOf(r.team, r.x); if (yd >= 40) fans(r.team, yd >= 50 ? 0.6 : 0.35); }
+    return;
+  }
+  if (r.kind === 'inc'){ if (P.thrown && P.target && Math.random() < 0.5) fans(def, 0.22); return; }
+  if (r.kind === 'td' || P.turnover) return;              // handled live
+  const gain = Math.round(ydOf(r.team, r.x) - G.los), sacked = r.by === P.qb && !P.thrown && P.op.type === 'pass' && gain <= 0;
+  if (sacked){ fans(def, 0.65); return; }
+  if (G.down === 4 && gain < G.toGo){ fans(def, 0.75); return; }
+  if (gain >= 25) fans(off, 0.75); else if (gain >= 12) fans(off, 0.5);
+  else if (gain >= G.toGo) fans(off, G.down >= 3 ? 0.55 : 0.3);
+  else if (gain < 0) fans(def, 0.3);
+}
+// home crowd gets loud when the visitors have the ball on third or fourth down
+function crowdSituation(){
+  if (G.demo) return;
+  if (G.mode === 'over'){ crowdBase(0.5); return; }
+  const loud = G.poss === 1 && G.down >= 3 ? 1.9 : G.poss === 0 && G.los >= 80 ? 1.35 : 1;
+  const late = G.quarter >= 4 && Math.abs(G.score[0] - G.score[1]) <= 8 ? 1.25 : 1;
+  crowdBase(loud*late);
 }
 function hitSound(){
   if (!G.demo) G.shake = 5;
@@ -2249,17 +2332,7 @@ function hitSound(){
     src.connect(f); f.connect(g); g.connect(AC.destination); src.start(t);
   } catch(e){}
 }
-function cheer(){
-  if (!AC || G.demo) return;
-  try {
-    const t = AC.currentTime, len = AC.sampleRate*1.8, buf = AC.createBuffer(1, len, AC.sampleRate), d = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) d[i] = Math.random()*2 - 1;
-    const src = AC.createBufferSource(); src.buffer = buf;
-    const f = AC.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1100; f.Q.value = 0.7;
-    const g = AC.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.25, t+0.25); g.gain.exponentialRampToValueAtTime(0.0001, t+1.8);
-    src.connect(f); f.connect(g); g.connect(AC.destination); src.start(t);
-  } catch(e){}
-}
+function cheer(team){ if (team === undefined) roar(1); else fans(team, 1); }
 
 // ================================================================== drawing
 const FX = [], CONF = [], CROWD = [];
