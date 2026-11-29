@@ -128,6 +128,8 @@
           <tr><td>Sprint</td><td>RT (hold)</td><td>Shift (hold)</td></tr>
           <tr><td>Pass (QB)</td><td>Ⓧ left WR · Ⓨ slot · Ⓑ right WR · Ⓐ running back · RB bumper tight end</td><td>1 · 2 · 3 · 4 · 5</td></tr>
           <tr><td>Juke (ball carrier)</td><td>Ⓐ</td><td>Space</td></tr>
+          <tr><td>Stiff-arm · spin move (ball carrier)</td><td>Ⓧ · Ⓑ</td><td>E · C</td></tr>
+          <tr><td>Drive the pile when wrapped up</td><td>Tap Ⓐ</td><td>Tap Space</td></tr>
           <tr><td>Switch defender</td><td>Ⓐ</td><td>Q</td></tr>
           <tr><td>Dive tackle</td><td>Ⓑ</td><td>Space</td></tr>
           <tr><td>Pick a play</td><td>D-pad + Ⓐ</td><td>Arrows + Enter, or click</td></tr>
@@ -773,6 +775,9 @@ function annPlay(){
   else line = gain >= 15 ? name + ' ' + pick(['bursts through the line', 'finds a crease', 'breaks a tackle']) + ', a gain of ' + gain + '!' : gain > 0 ? name + ' ' + pick(['carries', 'runs', 'picks up']) + ' ' + gain + (gain === 1 ? ' yard' : ' yards') + (tk ? ', ' + tk + ' on the stop' : '') + '.' : gain === 0 ? name + ' is stopped for no gain' + (tk ? ' by ' + tk : '') + '.' : name + ' is dropped for a loss of ' + (-gain) + '.';
   if (gain >= toGo && P.op.type !== 'kneel') line += down >= 3 ? ' And that will move the chains!' : ' First down.';
   say(line, 0, gain >= 20 ? 1 : 0);
+  if (r.big){ say(pick(['What a hit by ' + tk + '!', 'Oh, ' + tk + ' lit him up!', 'He got blown up by ' + tk + '!']), 1, 1); return; }
+  if (r.gang && r.gang.length >= 3 && Math.random() < 0.8){ say('Gang tackle. ' + r.gang.slice(0, 3).map(lastName).join(', ') + ', everybody in on that one.', 1); return; }
+  if (r.drive >= 2 && Math.random() < 0.8){ say(pick([name + ' kept the legs churning for a few extra yards.', 'Look at ' + name + ' drag the pile forward!', 'He fell forward for a couple more. That is effort.']), 1); return; }
   if (gain >= 20 && Math.random() < 0.8) say(pick(['That is a big chunk play.', 'The ' + G.tm[team].nick + ' are rolling now.', 'The line opened up a huge hole there.', 'Great effort after the catch.']), 1);
   else if (down === 4 && gain < toGo) say('They come up short on fourth down! Turnover on downs.', 1, 1);
   else if (gain < 0 && Math.random() < 0.35) say(pick(['The defense was ready for that one.', 'Nowhere to go.']), 1);
@@ -1087,6 +1092,8 @@ function speedOf(p){
   if (HUMAN >= 0 && p.team !== HUMAN) s *= D.cpuSpeed;
   if (P.ball.state === 'held' && P.ball.holder === p) s *= 0.97;
   if (p.blockT > 0) s *= 0.18;
+  if (p.stumbleT > 0) s *= 0.72;
+  if (p.spinT > 0) s *= 0.82;
   return s*W().spd;
 }
 function goto(p, x, y, mul){
@@ -1124,7 +1131,7 @@ function nearestOpp(p){ let best = null, bd = 99; for (const o of P.players){ if
 function covOf(p){ return ((HUMAN >= 0 && p.team !== HUMAN) ? D.cover : 0.72)*(0.8 + p.r.awr*0.0028); }
 
 function think(p, dt){
-  if (p.stunT > 0 || p.diveT > 0){ p.dvx = 0; p.dvy = 0; return; }
+  if (p.stunT > 0 || p.diveT > 0 || p.wrapped){ p.dvx = 0; p.dvy = 0; return; }
   if (p.human){ humanMove(p, dt); return; }
   if (P.ball.state === 'loose'){ goto(p, P.ball.x, P.ball.y, 1); return; }
   const b = P.ball, car = b.state === 'held' ? b.holder : null, run = isRunPhase();
@@ -1230,7 +1237,12 @@ function carrierAI(p){
     const w = 3/(d*d + 1);
     fy -= (dy >= 0 ? 1 : -1)*w*1.4;
     if (ahead > 0) fx -= a*w*0.5;
-    if (d < 1.9 && ahead > 0 && p.jukeCD <= 0 && Math.random() < 0.08) doJuke(p, dy >= 0 ? -1 : 1);
+    if (d < 1.9 && ahead > 0 && p.jukeCD <= 0 && !p.human){
+      const r = Math.random();
+      if (r < 0.07) doJuke(p, dy >= 0 ? -1 : 1);
+      else if (r < 0.11 && p.r.str >= 62) doStiff(p);
+      else if (r < 0.135) doSpin(p);
+    }
   }
   if (p.y < 4) fy += (4 - p.y)*0.5;
   if (p.y > FW-4) fy -= (p.y - (FW-4))*0.5;
@@ -1238,9 +1250,79 @@ function carrierAI(p){
   p.dvx = fx/m*sp; p.dvy = fy/m*sp;
 }
 
+// ================================================================== contact: stiff-arms, spins, stumbles, wrap-ups, gang tackles, big hits
+function doStiff(p){
+  if (p.jukeCD > 0 || p.stunT > 0 || p.wrapped) return;
+  p.stiffT = 0.5; p.jukeCD = 1.1;
+}
+function doSpin(p){
+  if (p.jukeCD > 0 || p.stunT > 0 || p.wrapped) return;
+  p.spinT = 0.45; p.jukeCD = 1.3; p.spinDir = Math.random() < 0.5 ? -1 : 1;
+  spawnTurf(p.x, p.y, 6);
+}
+function brokeCall(kind, car){
+  if (P.brokeSaid) return; P.brokeSaid = true;
+  say(kind === 'stiff' ? pick(['Stiff-arm!', 'He shoves him away!']) : kind === 'spin' ? pick(['Spin move!', 'He spins out of it!']) : pick(['Breaks a tackle!', 'He stays on his feet!', 'Bounces off!']), 0, 1);
+}
+// a defender got his hands on the ball carrier but could not bring him down
+function brokenTackle(o, car){
+  if (car.stiffT > 0){ o.stunT = 1.15; o.fallBack = true; brokeCall('stiff', car); try { fans(car.team, 0.35); } catch(e){} }
+  else if (car.spinT > 0){ o.stunT = 0.7; brokeCall('spin', car); }
+  else { o.stunT = 0.5; if (Math.random() < 0.25){ car.stumbleT = 0.5; } if (Math.random() < 0.5) brokeCall('broke', car); }
+}
+// a defender made the tackle: a big hit, a clean tackle, or a wrap-up the runner can drag forward
+function makeTackle(o, car){
+  const a = dirOf(car.team), cs = Math.hypot(car.vx, car.vy), os = Math.hypot(o.vx, o.vy);
+  const closing = -(o.vx*a) + car.vx*a;                 // how hard they meet head-on
+  const inPocket = car === P.qb && !P.isKick && ydOf(P.off, car.x) <= G.los + 0.5;   // sacks are quick takedowns, no pile-driving
+  if (car.stumbleT > 0 || inPocket || P.op && P.op.type === 'kneel'){ if (inPocket && Math.random() < 0.3) car.fallBack = true; endPlay('tackle', null, o); return; }
+  if (os > 5.5 && closing > 7 && Math.random() < 0.45 + (o.r.str - car.r.str)*0.01){
+    car.fallBack = true; car.x -= a*0.7; o.bigHit = true;
+    endPlay('tackle', null, o); P.result.big = true;
+    hitSound(); if (!G.demo) G.shake = 9; flash('BIG HIT!', o.name, 1.2); try { fans(o.team, 0.6); } catch(e){}
+    return;
+  }
+  const drive = clamp(0.5 + (car.r.str - o.r.str)*0.012 + cs*0.04 - (o.diveT > 0 ? 0.25 : 0) + rand(-0.2, 0.2), 0, 1);
+  if (drive < 0.3 || Math.random() < 0.3){ endPlay('tackle', null, o); return; }
+  P.wrap = {car, tk:[o], t:0, dur:0.45 + drive*0.8, push:drive, mash:0, cx:car.x, cy:car.y, x0:car.x, off:[{x:o.x - car.x, y:o.y - car.y}]};
+  car.wrapped = true; o.wrapped = true; hitSound();
+}
+function updateWrap(dt){
+  const w = P.wrap, car = w.car, a = dirOf(car.team);
+  if (P.ball.state !== 'held' || P.ball.holder !== car){ endWrap(); return; }
+  w.t += dt;
+  // more defenders pile in
+  for (const o of P.players){
+    if (o.team === car.team || o.wrapped || o.stunT > 0 || o.blockT > 0) continue;
+    if (Math.hypot(o.x - w.cx, o.y - w.cy) < 1.6){
+      w.tk.push(o); w.off.push({x:o.x - w.cx, y:o.y - w.cy}); o.wrapped = true;
+      w.dur = Math.min(w.dur, w.t + 0.4); hitSound();
+      if (Math.random() < 0.003 + Math.max(0, 72 - car.r.hnd)*0.0002){ endWrap(); fumble(car, o); return; }   // the second man strips it
+    }
+  }
+  // teammates push the pile; a human runner can fight for more by tapping A
+  let help = 0;
+  for (const p of P.players) if (p.team === car.team && p !== car && !p.wrapped && Math.hypot(p.x - w.cx, p.y - w.cy) < 1.8) help++;
+  if (HUMAN === car.team && car.human && hit('A', 'Space')) w.mash = Math.min(1.2, w.mash + 0.14);
+  w.mash = Math.max(0, w.mash - dt*0.6);
+  const v = clamp(2.0*w.push + 0.8*Math.min(2, help) + w.mash - 0.8*(w.tk.length - 1), -0.6, 3.2)*(1 - w.t/(w.dur + 0.3));
+  w.cx += a*v*dt; w.cy += (car.vy*0.3)*dt;
+  car.x = w.cx; car.y = clamp(w.cy, -1, FW + 1); car.vx = a*Math.max(0.6, v); car.vy *= 0.6; car.stride += Math.abs(v)*dt*2.5;
+  w.tk.forEach((o, i) => { const f = w.off[i], m = Math.hypot(f.x, f.y) || 1; o.x = car.x + f.x/m*0.72; o.y = car.y + f.y/m*0.72; o.vx = car.vx; o.vy = 0; o.face = Math.atan2(car.y - o.y, car.x - o.x); o.stride += Math.abs(v)*dt*2.5; });
+  if (ydOf(car.team, car.x) >= 100){ endWrap(); endPlay('td'); return; }
+  if (car.y < 0 || car.y > FW){ endWrap(); endPlay('oob'); return; }
+  if (w.t >= w.dur){
+    const tk = w.tk.slice(), gained = (car.x - w.x0)*a;
+    endWrap(); endPlay('tackle', null, tk[0]);
+    if (P.result){ P.result.gang = tk; P.result.drive = gained; }
+    tk.forEach((o, i) => { if (i === 0 || Math.random() < 0.65) o.fallT = 0.001; });
+  }
+}
+function endWrap(){ const w = P.wrap; if (!w) return; w.car.wrapped = false; for (const o of w.tk) o.wrapped = false; P.wrap = null; }
+
 // ================================================================== actions
 function doJuke(p, sign){
-  if (p.jukeCD > 0 || p.stunT > 0) return;
+  if (p.jukeCD > 0 || p.stunT > 0 || p.wrapped) return;
   let vx = p.vx, vy = p.vy, m = Math.hypot(vx, vy);
   if (m < 0.5){ vx = dirOf(p.team); vy = 0; m = 1; }
   vx /= m; vy /= m;
@@ -1274,7 +1356,10 @@ function humanActions(){
       for (const [pb, kc, role] of PASS_MAP){ if (hit(pb, kc)){ const r = byRole(P.off, role); if (r && r.elig) throwTo(r, IN.mx, IN.my); return; } }
       return;
     }
+    if (h.wrapped) return;                                  // tapping A while wrapped up drives the pile (updateWrap)
     if (hit('A', 'Space')) doJuke(h, 0);
+    else if (hit('X', 'KeyE')) doStiff(h);
+    else if (hit('B', 'KeyC')) doSpin(h);
     return;
   }
   if (hit('A', 'KeyQ')) switchHuman();
@@ -1370,6 +1455,9 @@ function tackleProb(o, car){
   p += (o.r.tkl - 70)*0.006 - (car.r.str - 70)*0.003;
   if (car === P.qb && !P.isKick && ydOf(P.off, car.x) <= G.los) p += 0.15;
   if (car.jukeT > 0) p *= 0.45;
+  if (car.stiffT > 0) p *= 0.42 + (o.r.str - car.r.str)*0.008;
+  if (car.spinT > 0) p *= 0.55;
+  if (car.stumbleT > 0) p += 0.12;
   if (Math.hypot(car.vx, car.vy) > 7.5) p -= 0.05;
   return clamp(p, 0.05, 0.98);
 }
@@ -1377,6 +1465,7 @@ function checkCarrier(){
   const b = P.ball; if (b.state !== 'held') return;
   if (P.op && (P.op.type === 'kneel' || P.op.type === 'spike')) return;
   const car = b.holder;
+  if (P.wrap) return;
   if (ydOf(car.team, car.x) >= 100){ endPlay('td'); return; }
   if (car.y < 0 || car.y > FW || car.x < 0 || car.x > 120){ endPlay('oob'); return; }
   for (const o of P.players){
@@ -1388,9 +1477,9 @@ function checkCarrier(){
         const fp = 0.011 + Math.max(0, 72 - car.r.hnd)*0.0007 + Math.max(0, 70 - car.r.str)*0.0003 + (o.diveT > 0 ? 0.008 : 0) + (sackish ? 0.035 : 0);
         const fpW = fp*W().fumble;
         if (!G.demo || true){ if (Math.random() < fpW){ fumble(car, o); return; } }
-        endPlay('tackle', null, o); return;
+        makeTackle(o, car); return;
       }
-      o.stunT = 0.45;
+      brokenTackle(o, car);
     }
   }
 }
@@ -1442,7 +1531,8 @@ function integrate(p, dt){
   p.x = clamp(p.x + p.vx*dt, -3, 123);
   p.y = clamp(p.y + p.vy*dt, -3, FW+3);
   const sp = Math.hypot(p.vx, p.vy);
-  if (sp > 0.6 && p.diveT <= 0 && p.stunT <= 0){ let d = Math.atan2(p.vy, p.vx) - p.face; while (d > Math.PI) d -= 2*Math.PI; while (d < -Math.PI) d += 2*Math.PI; p.face += d*Math.min(1, dt*10); }
+  if (p.spinT > 0) p.face += dt*15*(p.spinDir || 1);
+  else if (sp > 0.6 && p.diveT <= 0 && p.stunT <= 0){ let d = Math.atan2(p.vy, p.vx) - p.face; while (d > Math.PI) d -= 2*Math.PI; while (d < -Math.PI) d += 2*Math.PI; p.face += d*Math.min(1, dt*10); }
   p.stride += sp*dt*1.9;
 }
 function timers(p, dt){
@@ -1452,6 +1542,9 @@ function timers(p, dt){
   if (p.diveT > 0){ p.diveT -= dt; if (p.diveT <= 0) p.stunT = 0.7; }
   if (p.jukeT > 0) p.jukeT -= dt;
   if (p.jukeCD > 0) p.jukeCD -= dt;
+  if (p.stiffT > 0) p.stiffT -= dt;
+  if (p.spinT > 0) p.spinT -= dt;
+  if (p.stumbleT > 0) p.stumbleT -= dt;
 }
 
 // ================================================================== play loop & rules
@@ -1493,6 +1586,7 @@ function updatePlay(dt){
   separate();
   blocking();
   updateBall(dt);
+  if (P.phase === 'live' && P.wrap) updateWrap(dt);
   if (P.phase === 'live') checkCarrier();
   if (P.phase === 'live' && P.t > 30){ if (P.ball.state === 'loose'){ let best = null, bd = 99; for (const p of P.players){ const d = Math.hypot(p.x - P.ball.x, p.y - P.ball.y); if (d < bd){ bd = d; best = p; } } recover(best); } else if (P.ball.state === 'held') endPlay('tackle'); else endPlay('inc'); }
 }
@@ -3397,6 +3491,7 @@ function drawPlayerFB(p, x, y, s, u, t, front, pants, helmet, mask, carrying, sp
     const sx = sgn*17*u, sy = -81*u, sw = run ? Math.sin(ph + (sgn > 0 ? Math.PI : 0))*(amp/0.75) : 0;
     let ex = sgn*21*u, ey = -66*u, hx = sgn*20*u, hy = -52*u - (run ? 9*u + sw*7*u : 0);
     if (tuck){ ex = sgn*19*u; ey = -68*u; hx = sgn*5*u; hy = -62*u; }
+    else if (p.stiffT > 0 && sgn < 0){ ex = sgn*27*u; ey = -80*u; hx = sgn*39*u; hy = -83*u; }
     const sk = p.skin;
     ctx.strokeStyle = sk; ctx.lineWidth = 7.5*u; ctx.beginPath(); ctx.moveTo(ex, ey); ctx.lineTo(hx, hy); ctx.stroke();
     ctx.strokeStyle = sk; ctx.lineWidth = 8.5*u; ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ex, ey); ctx.stroke();
@@ -3463,14 +3558,16 @@ function drawPlayerTV(p, x, y, s){
     if (p.stam < 0.99){ ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(x - 25*u, y - 118*u, 50*u, 5); ctx.fillStyle = '#ffeb3b'; ctx.fillRect(x - 25*u, y - 118*u, 50*u*p.stam, 5); } }
   // which way is he facing on screen? (+y in field space points at the camera)
   { const sn = Math.sin(p.face || 0);
-    if (dive || down || celeb) p.fv = 's';
+    if (dive || down || celeb || p.wrapped || p.stiffT > 0) p.fv = 's';
     else if (Math.abs(sn) > 0.72) p.fv = sn > 0 ? 'f' : 'b';
     else if (Math.abs(sn) < 0.5 || !p.fv) p.fv = 's'; }
   if (p.fv === 'f' || p.fv === 'b'){ drawPlayerFB(p, x, y, s, u, t, p.fv === 'f', pants, helmet, mask, carrying, spd, cheerB); return; }
   ctx.save(); ctx.translate(x, y);
   if (celeb || cheerB) ctx.translate(0, -Math.abs(Math.sin(G.time*9 + (p.stride || 0)))*(celeb ? 16 : 9)*u);
   if (dive){ ctx.rotate(fd*1.25); ctx.translate(0, 8*u); }
-  else if (down){ const e = fall > 0 ? fall*fall*(3 - 2*fall) : 1; ctx.rotate(fd*1.5*e); ctx.translate(0, 10*u*e); }
+  else if (down){ const e = fall > 0 ? fall*fall*(3 - 2*fall) : 1; ctx.rotate((p.fallBack ? -1 : 1)*fd*1.5*e); ctx.translate(0, 10*u*e); }
+  else if (p.wrapped) ctx.rotate(fd*0.32);
+  else if (p.stumbleT > 0) ctx.rotate(fd*(0.38 + Math.sin(G.time*22)*0.08));
   else if (spd > 3) ctx.rotate(fd*0.12);
   ctx.scale(fd, 1); ctx.lineCap = 'round';
   const amp = Math.min(0.75, spd/6), running = !(dive || down) && amp > 0.05;
@@ -3510,7 +3607,7 @@ function drawPlayerTV(p, x, y, s){
       ctx.font = '900 ' + (6.5*u) + 'px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = t.num; ctx.fillText(String(p.num), 0, 0); ctx.restore(); }
     ctx.fillStyle = front ? glove : shade(glove, -0.2); ctx.beginPath(); ctx.ellipse(hx, hy, 4.6*u, 5.4*u, -fa, 0, Math.PI*2); ctx.fill();  // glove
   };
-  if (celeb || cheerB) arm(Math.PI*0.88, false, 0.1); else if (dive) arm(2.4, false, 0.15); else arm(-a*1.2, false);
+  if (celeb || cheerB) arm(Math.PI*0.88, false, 0.1); else if (dive) arm(2.4, false, 0.15); else if (p.stiffT > 0) arm(1.5, false, 0.02); else if (p.wrapped && !carrying) arm(1.25, false, 0.5); else arm(-a*1.2, false);
   // torso / jersey
   if (G.lowFx) ctx.fillStyle = t.c1; else { const jg = ctx.createLinearGradient(0, -86*u, 0, -44*u); jg.addColorStop(0, shade(t.c1, 0.2)); jg.addColorStop(1, shade(t.c1, -0.18)); ctx.fillStyle = jg; }
   ctx.strokeStyle = shade(t.c1, -0.4); ctx.lineWidth = Math.max(1, 1.5*u);
@@ -3558,8 +3655,8 @@ function drawPlayerTV(p, x, y, s){
     ctx.stroke();
     if (!G.lowFx){ ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = 1.6*u; ctx.beginPath(); ctx.moveTo(14*u, -85.5*u); ctx.lineTo(18*u, -83*u); ctx.stroke(); } }  // chin strap
   // front arm (and ball)
-  if (carrying){ arm(-0.3, true, 1.6); ctx.restore(); ctx.save(); ctx.translate(x, y + bob); if (dive) ctx.rotate(fd*1.25); else if (down){ const e = fall > 0 ? fall*fall*(3 - 2*fall) : 1; ctx.rotate(fd*1.5*e); ctx.translate(0, 10*u*e); } ctx.scale(fd, 1); drawBall(12*u, -64*u, s*0.9, 0.5, 0); }
-  else if (celeb || cheerB) arm(Math.PI*0.92, true, 0.1); else if (dive) arm(2.2, true, 0.15); else arm(a*1.2, true);
+  if (carrying){ arm(-0.3, true, 1.6); ctx.restore(); ctx.save(); ctx.translate(x, y + bob); if (dive) ctx.rotate(fd*1.25); else if (down){ const e = fall > 0 ? fall*fall*(3 - 2*fall) : 1; ctx.rotate((p.fallBack ? -1 : 1)*fd*1.5*e); ctx.translate(0, 10*u*e); } ctx.scale(fd, 1); drawBall(12*u, -64*u, s*0.9, 0.5, 0); }
+  else if (celeb || cheerB) arm(Math.PI*0.92, true, 0.1); else if (dive) arm(2.2, true, 0.15); else if (p.wrapped) arm(1.2, true, 0.6); else arm(a*1.2, true);
   ctx.restore();
 }
 
