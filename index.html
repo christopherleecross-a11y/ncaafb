@@ -639,6 +639,7 @@ const W = () => WEATHER[G.weather] || WEATHER.clear;
 function pickWeather(){ const r = Math.random(); return r < 0.45 ? 'clear' : r < 0.75 ? 'night' : r < 0.9 ? 'rain' : 'snow'; }
 
 // ================================================================== game state
+if (S && S.ex && S.ex.human === -1) S.ex.human = S.ex.lastHuman === 1 ? 1 : 0;
 const G = {mode:'play', demo:true, paused:false, time:0, party:0, score:[0,0], quarter:1, clock:90, qlen:90, half:1, poss:0, firstRecv:0,
            down:1, toGo:10, los:25, ballY:FW/2, msg:'', sub:'', msgT:0, ot:false, otOver:false, tm:[null,null], tid:[0,1],
            pendingKO:null, ctx:{type:'demo'}};
@@ -2368,7 +2369,8 @@ function beginGame(a, b, human, ctx){
   G.weather = (ctx.type === 'season' || (S.weather || 'clear') === 'random') ? pickWeather() : (S.weather || 'clear'); WX.length = 0;
   resetGame(); show('title', false); show('over', false); show('pause', false);
   annStop(); ANN.q = []; try { annIntro(); } catch(e){}
-  bandStop(); setTimeout(() => bandPlay(0, 'full'), 400);            // the home band plays as the teams take the field
+  bandStop(); setTimeout(() => bandPlay(0, 'full'), 400);
+  if (human < 0) flash('WATCH MODE', 'The computer is playing both teams · Menu → Quit to pick a team', 4);            // the home band plays as the teams take the field
   nextCall();
 }
 function startExhibition(){ beginGame(S.ex.a, S.ex.b, S.ex.human, {type:'ex'}); }
@@ -2750,7 +2752,7 @@ function initMenus(){
     $('exY'+k).addEventListener('click', () => { S.ex.human = k; saveS(); refreshEx(); });
   }
   $('exSwap').addEventListener('click', () => { const a = S.ex.a; S.ex.a = S.ex.b; S.ex.b = a; if (S.ex.human >= 0) S.ex.human = 1 - S.ex.human; saveS(); refreshEx(); });
-  $('exW').addEventListener('click', () => { S.ex.human = -1; saveS(); refreshEx(); });
+  $('exW').addEventListener('click', () => { if (S.ex.human >= 0) S.ex.lastHuman = S.ex.human; S.ex.human = -1; saveS(); refreshEx(); });
   $('exStart').addEventListener('click', () => { if (S.ex.a === S.ex.b){ S.ex.b = (S.ex.a + 1) % L().length; } startExhibition(); });
   $('edTeam').addEventListener('change', e => { G.edTeam = +e.target.value; refreshEditor(); });
   const tm = () => L()[G.edTeam || 0];
@@ -2964,7 +2966,7 @@ function handleGlobal(){
     const ae = document.activeElement, typing = ae && (ae.tagName === 'INPUT' || ae.tagName === 'SELECT');
     if (G.section === 'Ex'){
       if (hit('A') || (!typing && hit('Enter'))){ startExhibition(); return; }
-      if (hit('X')){ S.ex.human = S.ex.human === 0 ? 1 : S.ex.human === 1 ? -1 : 0; saveS(); refreshEx(); }   // home → away → watch
+      if (hit('X')){ if (S.ex.human >= 0) S.ex.lastHuman = S.ex.human; S.ex.human = S.ex.human === 0 ? 1 : S.ex.human === 1 ? -1 : 0; saveS(); refreshEx(); }   // home → away → watch
     }
     if (G.section !== 'Main' && hit('B')) section('Main');
     return;
