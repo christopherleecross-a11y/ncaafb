@@ -2615,7 +2615,8 @@ function seasonStatusLine(){
 function playSeasonGame(){
   const g = userGame(); if (!g) return;
   const home = g.h, away = g.a, human = home === S.season.team ? 0 : 1;
-  beginGame(home, away, human, {type:'season', home});
+  const s = S.season, neutral = !!(s && (s.week >= s.sched.length));     // bowls, playoff and title games are at neutral sites
+  beginGame(home, away, human, {type:'season', home, neutral});
 }
 function simSeasonGame(){ const g = userGame(); if (g && !g.s) g.s = simGame(g.h, g.a); finishWeek(); renderSeason(); }
 function pollHTML(){
@@ -3377,6 +3378,14 @@ function weatherFX(top, H){
   }
 }
 // ================================================================== broadcast (sideline TV) camera
+// End zones belong to the stadium, not to whoever is defending them: at a home game both are painted in the
+// home team's colors (school name at one end, nickname at the other); at a neutral site (bowls, playoff, title
+// game) each team has one. They never swap at halftime.
+function endZones(){
+  const h = TM(0), a = TM(1);
+  if (G.ctx && G.ctx.neutral) return [{team:0, text:h.name.toUpperCase()}, {team:1, text:a.name.toUpperCase()}];
+  return [{team:0, text:h.name.toUpperCase()}, {team:0, text:(h.nick || h.name).toUpperCase()}];
+}
 function drawTV(top, bottom, H){
   const D0 = 34;
   const sN = Math.min(VW/44, H/19.5);           // pixels per yard at the near sideline
@@ -3554,11 +3563,11 @@ function drawTV(top, bottom, H){
     const SC = 10, wx = 60, wy = FW/2 + 0.15, ox = PX(wx, wy), oy = PY(wy);
     const rx = PX(wx + 0.5, wy) - PX(wx - 0.5, wy), ux = PX(wx, wy - 0.5) - PX(wx, wy + 0.5), uy = PY(wy - 0.5) - PY(wy + 0.5);
     ctx.save(); ctx.transform(rx/SC, 0, -ux/SC, -uy/SC, ox, oy); styledText(tabbr(0), home, R*0.7*SC, R*1.6*SC); ctx.restore(); }
-  const leftT = dirOf(0) === 1 ? 0 : 1, rightT = 1 - leftT;
-  for (const [t, ex] of [[leftT, 0], [rightT, 110]]){
-    const tm = TM(t); quad(ex, ex + 10, 0, FW, tm.c1);
+  const EZ = endZones(), leftT = EZ[0].team, rightT = EZ[1].team;
+  for (const [z, ex] of [[EZ[0], 0], [EZ[1], 110]]){
+    const t = z.team, tm = TM(t); quad(ex, ex + 10, 0, FW, tm.c1);
     // lettering painted flat on the turf: reads sideline to sideline, letter bottoms toward the goal line
-    const txt = tname(t).toUpperCase(), right = ex === 110, xc = ex + 5, SC = 10, rd = right ? 1 : -1;
+    const txt = z.text, right = ex === 110, xc = ex + 5, SC = 10, rd = right ? 1 : -1;
     const ezs = teamStyle(tm); ctx.font = styleFont(ezs, 5.4*SC); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     const full = (ctx.measureText(txt).width || txt.length*3.2*SC)/SC, kx = Math.min(1, FW*0.86/full);
     let pos = -full*kx/2;
@@ -4174,9 +4183,9 @@ function drawScene(){
   ctx.fillText(tabbr(0), X(60), Y(FW/2) + 0.15*sc, 8*sc);
   ctx.restore();
   // end zones
-  const leftT = dirOf(0) === 1 ? 0 : 1, rightT = 1 - leftT;
-  for (const [t, ex] of [[leftT, 0], [rightT, 110]]){
-    const tm = TM(t);
+  const EZ = endZones();
+  for (const [z, ex] of [[EZ[0], 0], [EZ[1], 110]]){
+    const t = z.team, tm = TM(t);
     ctx.fillStyle = tm.c1; ctx.fillRect(X(ex), Y(0), 10*sc, FW*sc);
     ctx.save(); ctx.beginPath(); ctx.rect(X(ex), Y(0), 10*sc, FW*sc); ctx.clip();
     ctx.strokeStyle = tm.c2; ctx.globalAlpha = 0.13; ctx.lineWidth = 0.6*sc;
@@ -4184,8 +4193,8 @@ function drawScene(){
     ctx.restore();
     ctx.save(); ctx.translate(X(ex + 5), Y(FW/2)); ctx.rotate(ex === 0 ? -Math.PI/2 : Math.PI/2);
     ctx.font = '900 ' + (4.4*sc) + 'px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.lineWidth = 0.35*sc; ctx.strokeStyle = shade(tm.c1, -0.45); ctx.strokeText(tname(t).toUpperCase(), 0, 0, FW*sc*0.9);
-    ctx.fillStyle = tm.c2; ctx.fillText(tname(t).toUpperCase(), 0, 0, FW*sc*0.9);
+    ctx.lineWidth = 0.35*sc; ctx.strokeStyle = shade(tm.c1, -0.45); ctx.strokeText(z.text, 0, 0, FW*sc*0.9);
+    ctx.fillStyle = tm.c2; ctx.fillText(z.text, 0, 0, FW*sc*0.9);
     ctx.restore();
   }
   if (G.weather === 'snow'){ ctx.fillStyle = 'rgba(245,248,255,.42)'; ctx.fillRect(X(-1), Y(-1.2), 122*sc, (FW + 2.4)*sc); }
