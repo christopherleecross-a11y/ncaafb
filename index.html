@@ -112,6 +112,9 @@
         <label>Announcers
           <select id="announce"><option value="voice">Voice + captions</option><option value="captions">Captions only</option><option value="off">Off</option></select>
         </label>
+        <label>Band
+          <select id="band"><option value="on">On</option><option value="off">Off</option></select>
+        </label>
         <label>Pete's voice (play-by-play)
           <select id="voice0"></select>
         </label>
@@ -1057,6 +1060,7 @@ function updateKick(dt){
     if (k.type === 'fg'){
       P.phase = 'dead'; P.deadT = 1.5; P.result = {kind:'fg'};
       for (const id of ['U','B']) refSignal(refOf(id), k.good ? 'td' : 'inc', 1.6, true);
+      if (k.good && !k.pat) bandPlay(P.off, 'short');
       flash(k.good ? "IT'S GOOD!" : 'NO GOOD', k.pat ? 'Extra point' : k.dist + '-yard try' + (k.short ? ' · short' : ''), 1.6); 
       return;
     }
@@ -1787,7 +1791,7 @@ function endPlay(kind, why, tackler){
     else if (kind === 'tackle'){ hitSound(); car.fallT = 0.001; if (tackler && Math.random() < 0.75) tackler.fallT = 0.001; }
     const tryNow = G.tryTeam !== null && G.tryTeam !== undefined;
     if (kind === 'td' && tryNow){ flash('TWO-POINT TRY GOOD!', car.name + ' · ' + tname(car.team), 2); cheer(car.team); }
-    else if (kind === 'td'){ flash('TOUCHDOWN!', car.name + ' · ' + tname(car.team), 2.2); cheer(car.team); if (!G.demo) spawnConfetti(car.team); }
+    else if (kind === 'td'){ flash('TOUCHDOWN!', car.name + ' · ' + tname(car.team), 2.2); cheer(car.team); if (!G.demo) spawnConfetti(car.team); bandPlay(car.team, 'full'); }
     if (kind === 'tackle' && !car.kneel) spawnTurf(car.x, car.y, 12);
     if (car === P.qb && !P.isKick && !P.turnover && P.op.type !== 'kneel' && ydOf(P.off, car.x) <= G.los && kind === 'tackle') flash('SACK!', '', 1.3);
   }
@@ -1873,7 +1877,7 @@ function afterPlay(){
 function endQuarter(){
   if (G.quarter === 2){
     G.quarter = 3; G.half = 2; G.clock = G.qlen; G.pendingKO = {team:G.firstRecv, from:35}; G.tos = [3,3]; G.lastRunoff = 0;
-    flash('HALFTIME', tname(1-G.firstRecv) + ' receive', 2.2); say('That will do it for the first half. ' + scoreLine(), 0, 2); say(pick(['Plenty of football left to play.', 'Both coaches have some adjustments to make in the locker room.']), 1, 1); return true;
+    flash('HALFTIME', tname(1-G.firstRecv) + ' receive', 2.2); bandPlay(0, 'full'); say('That will do it for the first half. ' + scoreLine(), 0, 2); say(pick(['Plenty of football left to play.', 'Both coaches have some adjustments to make in the locker room.']), 1, 1); return true;
   }
   if (G.quarter >= 4){
     if (G.score[0] !== G.score[1]){ gameOver(); return false; }
@@ -2364,6 +2368,7 @@ function beginGame(a, b, human, ctx){
   G.weather = (ctx.type === 'season' || (S.weather || 'clear') === 'random') ? pickWeather() : (S.weather || 'clear'); WX.length = 0;
   resetGame(); show('title', false); show('over', false); show('pause', false);
   annStop(); ANN.q = []; try { annIntro(); } catch(e){}
+  bandStop(); setTimeout(() => bandPlay(0, 'full'), 400);            // the home band plays as the teams take the field
   nextCall();
 }
 function startExhibition(){ beginGame(S.ex.a, S.ex.b, S.ex.human, {type:'ex'}); }
@@ -2375,7 +2380,7 @@ function startDemo(){
   resetGame(); G.msgT = 0; nextCall();
 }
 function toTitle(sec){
-  setCrowd(false); annStop(); ANN.q = [];
+  setCrowd(false); annStop(); ANN.q = []; bandStop();
   show('over', false); show('pause', false); show('playcall', false); show('title', true);
   setEmu('mouse'); section(sec || 'Main'); startDemo();
 }
@@ -2396,6 +2401,7 @@ function gameOver(){
     sub = seasonStatusLine();
   }
   $('overTitle').textContent = t;
+  if (a !== b) setTimeout(() => bandPlay(a > b ? 0 : 1, 'full'), 1800);
   $('finalScore').textContent = tabbr(0) + ' ' + a + '  –  ' + b + ' ' + tabbr(1);
   $('overSub').textContent = sub;
   $('againBtn').textContent = G.ctx.type === 'season' ? 'Continue season' : 'Back to menu';
@@ -2733,6 +2739,7 @@ function initMenus(){
   $('diff').addEventListener('change', e => { S.diff = e.target.value; saveS(); });
   $('weather').addEventListener('change', e => { S.weather = e.target.value; saveS(); });
   $('announce').addEventListener('change', e => { S.announce = e.target.value; saveS(); if (S.announce !== 'voice') annStop(); });
+  $('band').addEventListener('change', e => { S.band = e.target.value; saveS(); if (S.band === 'off') bandStop(); });
   for (const k of [0, 1]) $('voice' + k).addEventListener('change', e => { S['voice' + k] = e.target.value; saveS(); annVoices(); });
   $('voiceTest').addEventListener('click', () => { annVoices(); testVoices(); });
   annVoices();
@@ -2773,7 +2780,7 @@ function initMenus(){
   $('resumeBtn').addEventListener('click', () => { G.paused = false; show('pause', false); });
   $('quitBtn').addEventListener('click', () => toTitle(G.ctx.type === 'season' ? 'Season' : 'Main'));
   $('againBtn').addEventListener('click', overContinue);
-  $('qlen').value = String(S.qlen); $('diff').value = S.diff; $('weather').value = S.weather || 'clear'; $('announce').value = S.announce || 'voice'; $('view').value = S.view || 'tv';
+  $('qlen').value = String(S.qlen); $('diff').value = S.diff; $('weather').value = S.weather || 'clear'; $('announce').value = S.announce || 'voice'; $('band').value = S.band || 'on'; $('view').value = S.view || 'tv';
 }
 function overContinue(){ toTitle(G.ctx.type === 'season' ? 'Season' : 'Main'); }
 
@@ -2975,6 +2982,157 @@ function handleGlobal(){
 
 // ================================================================== sound
 let AC = null;
+// ================================================================== the band
+// A synthesized marching band: trumpets and horns on the melody, low brass on an oom-pah bass, snare, bass drum
+// and cymbals. Every school gets its own original fight-song-style tune, composed from its name so it never
+// changes. TEAM_SONGS can hold a school's real opening once its notes come from verified public-domain sheet music.
+const TEAM_SONGS = {};
+const BAND = {out:null, busyUntil:0, cadT:0};
+function hashStr(s){ let h = 2166136261; for (let i = 0; i < s.length; i++){ h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+function seeded(seed){ let a = seed || 1; return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0)/4294967296; }; }
+// melody cells: [scale degree, beats]; degree 7 is the octave
+const MOTIF_A = [
+  [[0,.5],[2,.5],[4,.5],[7,.5],[7,1],[4,1]],
+  [[4,.75],[4,.25],[4,.5],[3,.5],[2,1],[0,1]],
+  [[0,1],[4,1],[4,.5],[5,.5],[4,1]],
+  [[7,.5],[7,.5],[7,.5],[6,.5],[5,.5],[4,.5],[2,1]],
+  [[4,.5],[2,.5],[4,.5],[7,.5],[9,1.5],[7,.5]],
+  [[2,.75],[2,.25],[4,.5],[2,.5],[0,1],[4,1]],
+  [[0,.5],[0,.5],[4,.5],[4,.5],[5,.5],[5,.5],[4,1]],
+  [[4,1],[7,.75],[6,.25],[5,.5],[4,.5],[2,1]],
+];
+const MOTIF_B = [
+  [[5,.5],[5,.5],[5,.5],[7,.5],[9,1],[7,1]],
+  [[3,1],[5,1],[7,.5],[6,.5],[5,1]],
+  [[9,.5],[8,.5],[7,.5],[5,.5],[4,1],[2,1]],
+  [[5,.75],[5,.25],[7,.5],[5,.5],[4,1],[2,1]],
+];
+const CADENCE = [
+  [[4,.5],[3,.5],[2,.5],[1,.5],[0,2]],
+  [[7,.5],[6,.5],[5,.5],[1,.5],[2,1],[0,1]],
+  [[2,.5],[4,.5],[6,.5],[8,.5],[7,2]],
+  [[4,1],[1,1],[0,2]],
+];
+function schoolTune(name){
+  if (TEAM_SONGS[name]) return TEAM_SONGS[name];
+  const r = seeded(hashStr(name)), pick = a => a[Math.floor(r()*a.length)];
+  const A = pick(MOTIF_A), lift = r() < 0.5 ? 1 : 0;
+  const A2 = A.map(([d, b], i) => [i === A.length - 1 ? d + (lift ? 0 : -1) : d + lift, b]);
+  const notes = [...A, ...A2, ...pick(MOTIF_B), ...pick(CADENCE)];
+  // chord roots per bar (2/4 time, two beats a bar): I I | V V | IV I | V I
+  return {tempo:124 + Math.floor(r()*24), tonic:55 + Math.floor(r()*8), notes, roots:[0,0,0,0,4,4,4,4,3,3,0,0,4,4,0,0], original:true};
+}
+const SCALE = [0, 2, 4, 5, 7, 9, 11];
+const degMidi = (tonic, d) => tonic + 12*Math.floor(d/7) + SCALE[((d % 7) + 7) % 7];
+const mtof = m => 440*Math.pow(2, (m - 69)/12);
+function bandOut(ac){
+  if (ac !== AC) return ac.__band || (ac.__band = makeBandBus(ac));
+  if (!BAND.out) BAND.out = makeBandBus(ac);
+  return BAND.out;
+}
+function makeBandBus(ac){
+  const g = ac.createGain(); g.gain.value = 0.5;
+  const comp = ac.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 3; comp.attack.value = 0.01; comp.release.value = 0.2;
+  // stadium echo: two short delays feeding back
+  const d1 = ac.createDelay(1), d2 = ac.createDelay(1), fb = ac.createGain(), wet = ac.createGain(), lp = ac.createBiquadFilter();
+  d1.delayTime.value = 0.11; d2.delayTime.value = 0.23; fb.gain.value = 0.32; wet.gain.value = 0.32; lp.type = 'lowpass'; lp.frequency.value = 2600;
+  g.connect(comp); g.connect(d1); d1.connect(lp); lp.connect(d2); d2.connect(fb); fb.connect(d1); lp.connect(wet); d2.connect(wet); wet.connect(comp);
+  comp.connect(ac.destination);
+  return g;
+}
+function brass(ac, out, t, midi, dur, vel, bright){
+  const f = mtof(midi), g = ac.createGain(), lp = ac.createBiquadFilter();
+  lp.type = 'lowpass'; lp.Q.value = 1.2;
+  const top = Math.min(9000, f*(bright || 6)*(0.7 + vel*0.6));
+  lp.frequency.setValueAtTime(f*1.5, t); lp.frequency.linearRampToValueAtTime(top, t + 0.04); lp.frequency.setTargetAtTime(top*0.6, t + 0.06, 0.15);
+  const peak = 0.16*vel, rel = Math.min(0.09, dur*0.3);
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(peak, t + 0.025); g.gain.setTargetAtTime(peak*0.75, t + 0.05, 0.1);
+  g.gain.setValueAtTime(peak*0.75, Math.max(t + 0.06, t + dur - rel)); g.gain.linearRampToValueAtTime(0.0001, t + dur);
+  lp.connect(g); g.connect(out);
+  for (const det of [-6, 5]){
+    const o = ac.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.detune.value = det + (Math.random() - 0.5)*4;
+    if (dur > 0.35){ const v = ac.createOscillator(), vg = ac.createGain(); v.frequency.value = 5.5; vg.gain.setValueAtTime(0, t); vg.gain.linearRampToValueAtTime(f*0.006, t + dur); v.connect(vg); vg.connect(o.frequency); v.start(t); v.stop(t + dur + 0.05); }
+    o.connect(lp); o.start(t); o.stop(t + dur + 0.05);
+  }
+}
+function bandNoise(ac){ if (ac.__nb) return ac.__nb; const n = Math.floor(ac.sampleRate*1.5), b = ac.createBuffer(1, n, ac.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random()*2 - 1; return (ac.__nb = b); }
+function snare(ac, out, t, vel){
+  const s = ac.createBufferSource(); s.buffer = bandNoise(ac);
+  const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2200; bp.Q.value = 0.7;
+  const g = ac.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.22*vel, t + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
+  s.connect(bp); bp.connect(g); g.connect(out); s.start(t, Math.random()); s.stop(t + 0.16);
+  const o = ac.createOscillator(), og = ac.createGain(); o.frequency.setValueAtTime(220, t); o.frequency.exponentialRampToValueAtTime(150, t + 0.05);
+  og.gain.setValueAtTime(0.12*vel, t); og.gain.exponentialRampToValueAtTime(0.0001, t + 0.07); o.connect(og); og.connect(out); o.start(t); o.stop(t + 0.08);
+}
+function bassDrum(ac, out, t, vel){
+  const o = ac.createOscillator(), g = ac.createGain(); o.frequency.setValueAtTime(95, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.18);
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.34*vel, t + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
+  o.connect(g); g.connect(out); o.start(t); o.stop(t + 0.4);
+}
+function cymbal(ac, out, t, vel, len){
+  const s = ac.createBufferSource(); s.buffer = bandNoise(ac);
+  const hp = ac.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 5500;
+  const g = ac.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.14*vel, t + 0.005); g.gain.exponentialRampToValueAtTime(0.0001, t + (len || 1.2));
+  s.connect(hp); hp.connect(g); g.connect(out); s.start(t, Math.random()*0.2); s.stop(t + (len || 1.2) + 0.05);
+}
+// schedule a tune; returns its length in seconds
+function playTune(ac, out, tune, t0, vel, bars){
+  const spb = 60/tune.tempo; let beat = 0;
+  const maxBeats = (bars || 8)*2;
+  cymbal(ac, out, t0, vel, 1.4); bassDrum(ac, out, t0, vel);
+  for (const [d, b] of tune.notes){
+    if (beat >= maxBeats) break;
+    const t = t0 + beat*spb, dur = Math.max(0.08, b*spb*0.92), m = degMidi(tune.tonic, d);
+    brass(ac, out, t, m + 12, dur, vel, 7);            // trumpets
+    brass(ac, out, t, m, dur, vel*0.7, 4);            // horns / baritones
+    beat += b;
+  }
+  const total = Math.min(beat, maxBeats);
+  // low brass oom-pah and the drumline under it
+  for (let bt = 0; bt < total; bt++){
+    const t = t0 + bt*spb, root = tune.roots ? tune.roots[bt % tune.roots.length] : 0;
+    const bm = degMidi(tune.tonic - 24, root + (bt % 2 ? 4 : 0));
+    brass(ac, out, t, bm, spb*0.45, vel*0.6, 3);
+    if (bt % 2 === 0) bassDrum(ac, out, t, vel*0.8);
+    snare(ac, out, t, vel*(bt % 2 ? 0.55 : 0.75)); snare(ac, out, t + spb*0.5, vel*0.45);
+    if (bt % 4 === 3){ snare(ac, out, t + spb*0.75, vel*0.4); }
+  }
+  const end = t0 + total*spb;
+  brass(ac, out, end - spb*0.05, degMidi(tune.tonic + 12, 0), spb*1.6, vel, 7); brass(ac, out, end - spb*0.05, degMidi(tune.tonic - 12, 0), spb*1.6, vel*0.8, 3);
+  cymbal(ac, out, end, vel, 1.6); bassDrum(ac, out, end, vel);
+  return total*spb + spb*1.7;
+}
+// a drumline cadence between plays
+function playCadence(ac, out, t0, vel, seed){
+  const r = seeded(seed || 7), spb = 60/120, pat = [1,0,1,1, 1,0,1,0, 1,1,1,0, 1,0,1,1];
+  for (let rep = 0; rep < 2; rep++) for (let i = 0; i < 16; i++){
+    const t = t0 + (rep*16 + i)*spb/4;
+    if (pat[i] || r() < 0.15) snare(ac, out, t, vel*(i % 4 === 0 ? 0.9 : 0.55));
+    if (i % 8 === 0) bassDrum(ac, out, t, vel*0.7);
+  }
+  cymbal(ac, out, t0 + 8*spb, vel*0.7, 0.8);
+  return 8*spb + 0.8;
+}
+const bandOn = () => (S.band || 'on') !== 'off';
+// team 0 is the home band (on the near side, louder); the visiting band sits in a corner of the stadium
+function bandPlay(team, what){
+  if (!AC || G.demo || G.replay || !bandOn()) return;
+  const now = AC.currentTime; if (now < BAND.busyUntil - 0.2) return;
+  try {
+    const out = bandOut(AC), vel = team === 0 ? 1 : 0.62, tune = schoolTune(TM(team).name);
+    const len = what === 'cadence' ? playCadence(AC, out, now + 0.05, vel*1.3, hashStr(TM(team).name)) : playTune(AC, out, tune, now + 0.05, vel, what === 'short' ? 4 : 8);
+    BAND.busyUntil = now + len;
+  } catch(e){}
+}
+function bandStop(){ if (BAND.out && AC){ try { const g = BAND.out; g.gain.setTargetAtTime(0.0001, AC.currentTime, 0.15); setTimeout(() => { try { g.disconnect(); } catch(e){} }, 900); } catch(e){} BAND.out = null; BAND.busyUntil = 0; } }
+// now and then the home drumline plays a cadence while the teams line up
+function bandCadenceTick(dt){
+  if (!AC || G.demo || !bandOn() || G.paused || G.replay) return;
+  BAND.cadT = (BAND.cadT || 0) - dt;
+  const between = G.mode === 'call' || (G.mode === 'play' && P && P.phase === 'walk');
+  if (between && BAND.cadT <= 0 && AC.currentTime > BAND.busyUntil + 4){ BAND.cadT = rand(25, 45); if (Math.random() < 0.6) bandPlay(0, 'cadence'); }
+}
+
 function ensureAudio(){ try { if (!AC){ const A = window.AudioContext || window.webkitAudioContext; if (A) AC = new A(); } if (AC && AC.state === 'suspended') AC.resume(); } catch(e){} }
 function whistle(){
   if (!AC || G.demo) return;
@@ -4315,7 +4473,7 @@ function step(dt){
   handleGlobal();
   if (!G.paused && G.mode === 'play'){ const n = dt > 0.025 ? 2 : 1, p0 = P; for (let i = 0; i < n; i++){ if (G.mode !== 'play' || (i && P === p0 && P.phase === 'over')) break; updatePlay(dt/n); } if (!G.demo) recordFrame(dt); }
   if (!G.paused && P && G.mode === 'call') idleUpdate(dt);
-  updateLower(dt); updatePlayClock(dt);
+  updateLower(dt); updatePlayClock(dt); bandCadenceTick(dt);
   if (!G.paused && P && G.tm && G.tm[0]){ try { updateRefs(dt); updateFlags(dt); updateCrew(dt); } catch(e){ if (window.__NO_LOOP__) throw e; } }
   if (G.msgT > 0) G.msgT -= dt;
   G.time = (G.time || 0) + dt;
@@ -4336,7 +4494,7 @@ section('Main');
 startDemo();
 if (!window.__NO_LOOP__) requestAnimationFrame(frame);
 window.__gs = {G, step, draw, drawPlayerTV, get ctx(){ return ctx; }, get DPR(){ return DPR; }, get VW(){ return VW; }, get VH(){ return VH; }, press:c => kp.add(c), keyDown:(c, v) => { kd[c] = v; }, get P(){ return P; }, get S(){ return S; },
-  beginGame, startExhibition, showPlayCall, startReplay, newSeason, simSeasonGame, playSeasonGame, userGame, standings, renderSeason, refreshEditor, section};
+  beginGame, startExhibition, showPlayCall, startReplay, schoolTune, playTune, playCadence, bandOut, newSeason, simSeasonGame, playSeasonGame, userGame, standings, renderSeason, refreshEditor, section};
 })();
 </script>
 </body>
