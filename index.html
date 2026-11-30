@@ -16,6 +16,8 @@
   .sub{text-align:center;color:#a8c8b0;margin:4px 0 16px}
   [hidden]{display:none !important}
   .menu{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:6px 0 14px}
+  .padfocus{outline:4px solid #ffd54a !important;outline-offset:3px;box-shadow:0 0 0 7px rgba(255,213,74,.25) !important}
+  #xboxTip{display:none;margin:0 0 12px;padding:10px 14px;border-radius:10px;background:#ffd54a;color:#1a1a1a;font-weight:700;font-size:15px;text-align:center}
   .mbtn{background:#1b3322;border:3px solid #2f5a3a;border-radius:14px;padding:22px 12px;color:#fff;cursor:pointer;text-align:center}
   .mbtn:hover,.mbtn:focus{border-color:#ffd54a;outline:none}
   .mbtn b{display:block;font-size:24px;margin-bottom:4px}
@@ -90,6 +92,7 @@
     <h1>GRIDIRON <span>SATURDAY</span></h1>
     <div class="sub">Arcade college football · version 2</div>
 
+    <div id="xboxTip">On Xbox: press and hold the ☰ Menu button and choose game controls so the controller plays the game instead of moving the pointer. D-pad + Ⓐ work in these menus too.</div>
     <section id="secMain">
       <div class="menu">
         <button class="mbtn" id="goEx"><b>Exhibition</b><small>Any two teams, one game</small></button>
@@ -167,7 +170,7 @@
       </div>
       <button class="you" id="exW" style="max-width:520px;display:block;margin:14px auto 0">Watch: the computer plays both teams</button>
       <button class="big" id="exStart">KICK OFF</button>
-      <div class="hint">Controller: Ⓐ kick off · Ⓧ switch your team or watch</div>
+      <div class="hint">Controller: D-pad to move · ◀ ▶ change a team · Ⓐ select · Ⓧ switch your team or watch · Ⓑ back</div>
     </section>
 
     <section id="secSeason" hidden>
@@ -2694,11 +2697,13 @@ function renderSeason(){
 // ================================================================== menus
 function section(name){
   for (const s of ['Main','Ex','Season','Teams']) $('sec' + s).hidden = s !== name;
+  setNavFocus(null);
   G.section = name;
   if (name === 'Ex') refreshEx();
   if (name === 'Season') renderSeason();
   if (name === 'Teams') refreshEditor();
   if (name === 'Main'){ $('qlen').value = String(S.qlen); $('diff').value = S.diff; }
+  if (IN.hasPad) setTimeout(() => { if (G.section === name && !NAV.el) setNavFocus(navDefault(navItems())); }, 0);
 }
 function teamOptions(sel, withOvr){
   return CONFS.map(c => {
@@ -2961,11 +2966,50 @@ function pollInput(){
   IN.mx = mx; IN.my = my; IN.sprint = spr;
 }
 function hit(...names){ for (const n of names){ if (pp.has(n) || kp.has(n)) return true; } return false; }
+// ---- menus with a controller: D-pad / stick moves a highlight, A picks, left/right changes a dropdown, B goes back
+const NAV = {el:null};
+function navItems(){
+  const sec = $('title').querySelector('section:not([hidden])');
+  return sec ? [...sec.querySelectorAll('button, select, input')].filter(e => e.offsetParent !== null && !e.disabled) : [];
+}
+function setNavFocus(e){ if (NAV.el) NAV.el.classList.remove('padfocus'); NAV.el = e || null; if (e){ e.classList.add('padfocus'); try { e.scrollIntoView({block:'nearest'}); } catch(_){} } }
+function navDefault(items){ return items.find(e => ['exStart','goEx','sePlay'].includes(e.id)) || items[0]; }
+function navMove(dir){
+  const items = navItems(); if (!items.length) return;
+  const cur = NAV.el && items.includes(NAV.el) ? NAV.el : null;
+  if (!cur){ setNavFocus(navDefault(items)); return; }
+  const r0 = cur.getBoundingClientRect(), cx = r0.left + r0.width/2, cy = r0.top + r0.height/2;
+  let best = null, bs = 1e9;
+  for (const e of items){
+    if (e === cur) continue;
+    const r = e.getBoundingClientRect(), dx = r.left + r.width/2 - cx, dy = r.top + r.height/2 - cy;
+    const along = dir === 'UP' ? -dy : dir === 'DOWN' ? dy : dir === 'LEFT' ? -dx : dx; if (along < 4) continue;
+    const sc = along + ((dir === 'UP' || dir === 'DOWN') ? Math.abs(dx) : Math.abs(dy))*2.5;
+    if (sc < bs){ bs = sc; best = e; }
+  }
+  if (best) setNavFocus(best);
+}
+function navCycle(e, d){ if (!e || e.tagName !== 'SELECT' || !e.options.length) return; e.selectedIndex = (e.selectedIndex + d + e.options.length*20) % e.options.length; e.dispatchEvent(new Event('change', {bubbles:true})); }
+function navActivate(){
+  const items = navItems(); let e = NAV.el && items.includes(NAV.el) ? NAV.el : null;
+  if (!e){ setNavFocus(navDefault(items)); e = NAV.el; }
+  if (!e) return;
+  if (e.tagName === 'SELECT') navCycle(e, 1); else if (e.tagName === 'INPUT') e.focus(); else e.click();
+}
+function padMenus(){
+  const sel = NAV.el && NAV.el.tagName === 'SELECT';
+  for (const d of ['UP','DOWN','LEFT','RIGHT']) if (pp.has(d)){ if (sel && (d === 'LEFT' || d === 'RIGHT')) navCycle(NAV.el, d === 'LEFT' ? -1 : 1); else navMove(d); }
+  if (sel && pp.has('RBB')) navCycle(NAV.el, 10);
+  if (sel && pp.has('LB')) navCycle(NAV.el, -10);
+  if (pp.has('A')){ navActivate(); return true; }
+  return false;
+}
 function handleGlobal(){
   if ($('title').classList.contains('show')){
+    if (IN.hasPad && !pp.has('X') && padMenus()) return;
     const ae = document.activeElement, typing = ae && (ae.tagName === 'INPUT' || ae.tagName === 'SELECT');
     if (G.section === 'Ex'){
-      if (hit('A') || (!typing && hit('Enter'))){ startExhibition(); return; }
+      if ((!IN.hasPad && hit('A')) || (!typing && hit('Enter'))){ startExhibition(); return; }
       if (hit('X')){ if (S.ex.human >= 0) S.ex.lastHuman = S.ex.human; S.ex.human = S.ex.human === 0 ? 1 : S.ex.human === 1 ? -1 : 0; saveS(); refreshEx(); }   // home → away → watch
     }
     if (G.section !== 'Main' && hit('B')) section('Main');
@@ -4507,6 +4551,7 @@ function frame(ts){
 }
 initMenus();
 setEmu('mouse');
+try { if (/xbox/i.test(navigator.userAgent)) $('xboxTip').style.display = 'block'; } catch(e){}
 section('Main');
 startDemo();
 if (!window.__NO_LOOP__) requestAnimationFrame(frame);
