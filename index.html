@@ -162,8 +162,9 @@
           <button class="you" id="exY1">You play this team</button>
         </div>
       </div>
+      <button class="you" id="exW" style="max-width:520px;display:block;margin:14px auto 0">Watch: the computer plays both teams</button>
       <button class="big" id="exStart">KICK OFF</button>
-      <div class="hint">Controller: Ⓐ kick off · Ⓧ switch your team</div>
+      <div class="hint">Controller: Ⓐ kick off · Ⓧ switch your team or watch</div>
     </section>
 
     <section id="secSeason" hidden>
@@ -620,7 +621,7 @@ if ((S.rv || 0) < ROSTER_VER){
     UNIT_ADJ = keep; }
   for (const t of S.league) if (!t.hc) t.hc = HELMETS[t.name] || t.c1;
   const LG = S.league;
-  if (S.ex && LG[S.ex.a] && LG[S.ex.a].name === 'Oklahoma' && LG[S.ex.b] && LG[S.ex.b].name === 'Missouri'){ S.ex = {a:S.ex.b, b:S.ex.a, human:1 - S.ex.human}; }
+  if (S.ex && LG[S.ex.a] && LG[S.ex.a].name === 'Oklahoma' && LG[S.ex.b] && LG[S.ex.b].name === 'Missouri'){ S.ex = {a:S.ex.b, b:S.ex.a, human:S.ex.human >= 0 ? 1 - S.ex.human : -1}; }
   S.rv = ROSTER_VER; saveS();
 }
 let D = DIFF[S.diff] || DIFF.varsity;
@@ -2624,6 +2625,8 @@ function refreshEx(){
     $('exc'+k).style.borderColor = t.c1;
     const b = $('exY'+k); b.classList.toggle('on', S.ex.human === k); b.textContent = S.ex.human === k ? '✓ You play this team' : 'You play this team';
   }
+  const w = $('exW'); if (w){ w.classList.toggle('on', S.ex.human === -1); w.textContent = S.ex.human === -1 ? '✓ Watching: the computer plays both teams' : 'Watch: the computer plays both teams'; }
+  const ks = $('exStart'); if (ks) ks.textContent = S.ex.human === -1 ? 'START WATCHING' : 'KICK OFF';
 }
 function refreshEditor(){
   const ti = G.edTeam || 0, t = L()[ti];
@@ -2656,7 +2659,8 @@ function initMenus(){
     $('exT'+k).addEventListener('change', e => { if (k === 0) S.ex.a = +e.target.value; else S.ex.b = +e.target.value; saveS(); refreshEx(); });
     $('exY'+k).addEventListener('click', () => { S.ex.human = k; saveS(); refreshEx(); });
   }
-  $('exSwap').addEventListener('click', () => { const a = S.ex.a; S.ex.a = S.ex.b; S.ex.b = a; S.ex.human = 1 - S.ex.human; saveS(); refreshEx(); });
+  $('exSwap').addEventListener('click', () => { const a = S.ex.a; S.ex.a = S.ex.b; S.ex.b = a; if (S.ex.human >= 0) S.ex.human = 1 - S.ex.human; saveS(); refreshEx(); });
+  $('exW').addEventListener('click', () => { S.ex.human = -1; saveS(); refreshEx(); });
   $('exStart').addEventListener('click', () => { if (S.ex.a === S.ex.b){ S.ex.b = (S.ex.a + 1) % L().length; } startExhibition(); });
   $('edTeam').addEventListener('change', e => { G.edTeam = +e.target.value; refreshEditor(); });
   const tm = () => L()[G.edTeam || 0];
@@ -2870,7 +2874,7 @@ function handleGlobal(){
     const ae = document.activeElement, typing = ae && (ae.tagName === 'INPUT' || ae.tagName === 'SELECT');
     if (G.section === 'Ex'){
       if (hit('A') || (!typing && hit('Enter'))){ startExhibition(); return; }
-      if (hit('X')){ S.ex.human = 1 - S.ex.human; saveS(); refreshEx(); }
+      if (hit('X')){ S.ex.human = S.ex.human === 0 ? 1 : S.ex.human === 1 ? -1 : 0; saveS(); refreshEx(); }   // home → away → watch
     }
     if (G.section !== 'Main' && hit('B')) section('Main');
     return;
@@ -4077,6 +4081,7 @@ function hintText(){
   if (G.demo) return 'Demo game · pick a mode to play';
   if (G.replay) return (IN.hasPad ? 'LB' : 'R') + ' to skip the replay';
   if (G.mode === 'call' && canReplay()) return (IN.hasPad ? 'LB' : 'R') + ' · instant replay of the last play';
+  if (HUMAN < 0) return 'Watching · ' + (IN.hasPad ? 'Menu pause · View button camera · LB replay' : 'Esc pause · V camera · R replay');
   if (!P || G.mode !== 'play') return '';
   if (P.phase === 'kick' && P.kick.meter && P.kick.meter.stage < 2) return IN.hasPad ? 'Ⓐ to set power, Ⓐ again to aim' : 'Space to set power, Space again to aim';
   if (P.phase === 'dead' && canReplay()) return (IN.hasPad ? 'LB' : 'R') + ' · instant replay';
