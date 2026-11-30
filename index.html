@@ -118,6 +118,9 @@
         <label>Band
           <select id="band"><option value="on">On</option><option value="off">Off</option></select>
         </label>
+        <label>Graphics
+          <select id="gfx"><option value="auto">Auto (smooth)</option><option value="quality">Best quality</option><option value="fast">Fastest</option></select>
+        </label>
         <label>Pete's voice (play-by-play)
           <select id="voice0"></select>
         </label>
@@ -236,9 +239,10 @@
 (function(){
 // ================================================================== basics
 const $ = id => document.getElementById(id);
-const cv = $('game'), ctx = cv.getContext('2d');
-let DPR = 1, VW = 800, VH = 600;
-function resize(){ DPR = window.devicePixelRatio || 1; VW = window.innerWidth || 800; VH = window.innerHeight || 600; cv.width = Math.round(VW*DPR); cv.height = Math.round(VH*DPR); }
+const cv = $('game'); let ctx = cv.getContext('2d');
+let DPR = 1, VW = 800, VH = 600, RS = 1;      // RS: render scale (the canvas is drawn smaller on slow machines and stretched to fill the screen)
+const SPR = new Map();
+function resize(){ DPR = window.devicePixelRatio || 1; VW = window.innerWidth || 800; VH = window.innerHeight || 600; cv.width = Math.round(VW*DPR*RS); cv.height = Math.round(VH*DPR*RS); SPR.clear(); }
 window.addEventListener('resize', resize); resize();
 // Xbox Edge: pointer for menus, raw controller during play.
 function setEmu(mode){ try { if (navigator && 'gamepadInputEmulation' in navigator) navigator.gamepadInputEmulation = mode; } catch(e){} }
@@ -2372,7 +2376,7 @@ function beginGame(a, b, human, ctx){
   G.weather = (ctx.type === 'season' || (S.weather || 'clear') === 'random') ? pickWeather() : (S.weather || 'clear'); WX.length = 0;
   resetGame(); show('title', false); show('over', false); show('pause', false);
   annStop(); ANN.q = []; try { annIntro(); } catch(e){}
-  bandStop(); setTimeout(() => bandPlay(0, 'full'), 400);
+  bandStop(); bandPrepare(); setTimeout(() => bandPlay(0, 'full'), 400);
   if (human < 0) flash('WATCH MODE', 'The computer is playing both teams · Menu → Quit to pick a team', 4);            // the home band plays as the teams take the field
   nextCall();
 }
@@ -2748,6 +2752,7 @@ function initMenus(){
   $('weather').addEventListener('change', e => { S.weather = e.target.value; saveS(); });
   $('announce').addEventListener('change', e => { S.announce = e.target.value; saveS(); if (S.announce !== 'voice') annStop(); });
   $('band').addEventListener('change', e => { S.band = e.target.value; saveS(); if (S.band === 'off') bandStop(); });
+  $('gfx').addEventListener('change', e => { S.gfx = e.target.value; saveS(); applyGfx(); });
   for (const k of [0, 1]) $('voice' + k).addEventListener('change', e => { S['voice' + k] = e.target.value; saveS(); annVoices(); });
   $('voiceTest').addEventListener('click', () => { annVoices(); testVoices(); });
   annVoices();
@@ -2788,7 +2793,7 @@ function initMenus(){
   $('resumeBtn').addEventListener('click', () => { G.paused = false; show('pause', false); });
   $('quitBtn').addEventListener('click', () => toTitle(G.ctx.type === 'season' ? 'Season' : 'Main'));
   $('againBtn').addEventListener('click', overContinue);
-  $('qlen').value = String(S.qlen); $('diff').value = S.diff; $('weather').value = S.weather || 'clear'; $('announce').value = S.announce || 'voice'; $('band').value = S.band || 'on'; $('view').value = S.view || 'tv';
+  $('qlen').value = String(S.qlen); $('diff').value = S.diff; $('weather').value = S.weather || 'clear'; $('announce').value = S.announce || 'voice'; $('band').value = S.band || 'on'; $('gfx').value = S.gfx || 'auto'; $('view').value = S.view || 'tv';
 }
 function overContinue(){ toTitle(G.ctx.type === 'season' ? 'Season' : 'Main'); }
 
@@ -3168,16 +3173,50 @@ function playCadence(ac, out, t0, vel, seed){
 }
 const bandOn = () => (S.band || 'on') !== 'off';
 // team 0 is the home band (on the near side, louder); the visiting band sits in a corner of the stadium
+// Each game's band music is recorded once, off to the side, so playing it costs nothing during the game.
+function bandPrepare(){
+  BAND.buf = {}; BAND.bufKey = G.tid ? G.tid.join('-') : '';
+  if (!AC || !bandOn() || typeof OfflineAudioContext === 'undefined') return;
+  const key = BAND.bufKey, sr = AC.sampleRate || 44100;
+  const jobs = [];
+  for (const team of [0, 1]) for (const what of ['full', 'short', 'cadence']){
+    if (what === 'cadence' && team === 1) continue;
+    jobs.push([team, what]);
+  }
+  (async () => {
+    for (const [team, what] of jobs){
+      try {
+        const oac = new OfflineAudioContext(2, Math.ceil(sr*12), sr), out = bandOut(oac), vel = team === 0 ? 1 : 0.62;
+        const len = what === 'cadence' ? playCadence(oac, out, 0.02, vel*1.3, hashStr(TM(team).name)) : playTune(oac, out, schoolTune(TM(team).name), 0.02, vel, what === 'short' ? 4 : 8);
+        const buf = await oac.startRendering();
+        if (BAND.bufKey !== key) return;
+        BAND.buf[team + what] = {buf, len};
+      } catch(e){}
+      await new Promise(r => setTimeout(r, 30));
+    }
+  })();
+}
 function bandPlay(team, what){
   if (!AC || G.demo || G.replay || !bandOn()) return;
   const now = AC.currentTime; if (now < BAND.busyUntil - 0.2) return;
+  const pre = BAND.buf && BAND.bufKey === (G.tid ? G.tid.join('-') : '') && BAND.buf[team + what];
+  if (pre){
+    try {
+      if (!BAND.mix){ BAND.mix = AC.createGain(); BAND.mix.connect(AC.destination); }
+      BAND.mix.gain.cancelScheduledValues(now); BAND.mix.gain.setValueAtTime(1, now);
+      const src = AC.createBufferSource(); src.buffer = pre.buf; src.connect(BAND.mix); src.start(now + 0.03);
+      BAND.src = src; BAND.busyUntil = now + pre.len; return;
+    } catch(e){}
+  }
   try {
     const out = bandOut(AC), vel = team === 0 ? 1 : 0.62, tune = schoolTune(TM(team).name);
     const len = what === 'cadence' ? playCadence(AC, out, now + 0.05, vel*1.3, hashStr(TM(team).name)) : playTune(AC, out, tune, now + 0.05, vel, what === 'short' ? 4 : 8);
     BAND.busyUntil = now + len;
   } catch(e){}
 }
-function bandStop(){ if (BAND.out && AC){ try { const g = BAND.out; g.gain.setTargetAtTime(0.0001, AC.currentTime, 0.15); setTimeout(() => { try { g.disconnect(); } catch(e){} }, 900); } catch(e){} BAND.out = null; BAND.busyUntil = 0; } }
+function bandStop(){
+  if (BAND.mix && AC){ try { BAND.mix.gain.setTargetAtTime(0.0001, AC.currentTime, 0.15); const s0 = BAND.src; setTimeout(() => { try { s0 && s0.stop(); } catch(e){} }, 900); } catch(e){} BAND.mix = null; BAND.busyUntil = 0; }
+  if (BAND.out && AC){ try { const g = BAND.out; g.gain.setTargetAtTime(0.0001, AC.currentTime, 0.15); setTimeout(() => { try { g.disconnect(); } catch(e){} }, 900); } catch(e){} BAND.out = null; BAND.busyUntil = 0; } }
 // now and then the home drumline plays a cadence while the teams line up
 function bandCadenceTick(dt){
   if (!AC || G.demo || !bandOn() || G.paused || G.replay) return;
@@ -3716,7 +3755,7 @@ function drawTV(top, bottom, H){
     drawCrewTV(PX, PY, s);
     drawSpotBallTV(PX, PY, s);
     const list = P.players.concat(G.replay ? [] : (G.refs || [])).sort((a, c) => a.y - c.y);
-    for (const p of list){ if (p.ref) drawRefTV(p, PX(p.x, p.y), PY(p.y), s(p.y)); else drawPlayerTV(p, PX(p.x, p.y), PY(p.y), s(p.y)); }
+    for (const p of list){ const sx = PX(p.x, p.y); if (sx < -90 || sx > VW + 90) continue; if (p.ref) drawRefTV(p, sx, PY(p.y), s(p.y)); else drawPlayerTV(p, sx, PY(p.y), s(p.y)); }
     drawFlagsTV(PX, PY, s);
     if (!G.lowFx) drawNearBench(PX, PY, s);
     for (const fx of FX){ ctx.globalAlpha = clamp(fx.t*2, 0, 1); ctx.fillStyle = fx.col; const z = Math.max(2, 0.16*s(fx.y)); ctx.fillRect(PX(fx.x, fx.y) - z/2, PY(fx.y) - fx.h*s(fx.y)*0.5 - z/2, z, z); }
@@ -3754,6 +3793,27 @@ function drawTV(top, bottom, H){
     if (G.vigCv) ctx.drawImage(G.vigCv, 0, top, VW, H + bottom);
   }
 }
+// Draw something once into an offscreen canvas and reuse it. paint() draws with the anchor at (ax, ay).
+function drawSprite(key, w, h, ax, ay, x, y, scale, paint){
+  let c = SPR.get(key); const k = DPR*RS;
+  if (!c){
+    if (SPR.size > 400) SPR.clear();
+    c = document.createElement('canvas'); c.width = Math.max(1, Math.ceil(w*k)); c.height = Math.max(1, Math.ceil(h*k));
+    const g = c.getContext('2d'); if (!g) return false;
+    const prev = ctx; ctx = g; ctx.setTransform(k, 0, 0, k, 0, 0);
+    try { paint(ax, ay); } finally { ctx = prev; }
+    SPR.set(key, c);
+  }
+  ctx.drawImage(c, x - ax*scale, y - ay*scale, w*scale, h*scale);
+  return true;
+}
+// sideline players stand still, so each is drawn once and reused (live drawing only while they celebrate)
+function drawBenchPlayer(p, sx, sy, sc){
+  if (G.party > 0 && G.partyTeam === p.team){ drawPlayerTV(p, sx, sy, sc); return; }
+  const sb = Math.max(4, Math.round(sc)), u = 2.6*sb/100, w = 150*u, h = 140*u, ax = 75*u, ay = 125*u;
+  const key = 'b' + G.tid.join('-') + ':' + p.team + ':' + p.num + ':' + p.fside + ':' + sb + ':' + (G.weather === 'night' ? 1 : 0) + ':' + RS;
+  if (!drawSprite(key, w, h, ax, ay, sx, sy, sc/sb, (x, y) => drawPlayerTV(p, x, y, sb))) drawPlayerTV(p, sx, sy, sc);
+}
 function drawBenches(PX, PY, s){
   const key = G.tid.join('-') + TM(0).c1 + TM(1).c1;
   if (G.benchKey !== key){
@@ -3768,7 +3828,7 @@ function drawBenches(PX, PY, s){
   for (const p of list){
     const sx = PX(p.x, p.y); if (sx < -40 || sx > VW + 40) continue;
     if (G.party > 0 && G.partyTeam === p.team) p.stride += 0.3;
-    drawPlayerTV(p, sx, PY(p.y), s(p.y)*0.92);
+    drawBenchPlayer(p, sx, PY(p.y), s(p.y)*0.92);
   }
   drawCoachTV(TM(0), PX(60, 0.15), PY(0.15), s(0.15));
 }
@@ -3777,7 +3837,7 @@ function drawNearBench(PX, PY, s){
   ctx.save(); ctx.globalAlpha = 0.82;
   drawCoachTV(TM(1), PX(60, FW + 0.5), PY(FW + 0.5), s(FW + 0.5));
   const list = G.bench.filter(p => p.team === 1).sort((a, b) => a.y - b.y);
-  for (const p of list){ const sx = PX(p.x, p.y); if (sx < -60 || sx > VW + 60) continue; if (G.party > 0 && G.partyTeam === 1) p.stride += 0.3; drawPlayerTV(p, sx, PY(p.y), s(p.y)*0.92); }
+  for (const p of list){ const sx = PX(p.x, p.y); if (sx < -60 || sx > VW + 60) continue; if (G.party > 0 && G.partyTeam === 1) p.stride += 0.3; drawBenchPlayer(p, sx, PY(p.y), s(p.y)*0.92); }
   ctx.restore();
 }
 // ---- officials (broadcast view): striped shirt, black pants, cap (the referee's is white); arms show the signal
@@ -3971,9 +4031,9 @@ function drawPlayerFB(p, x, y, s, u, t, front, pants, helmet, mask, carrying, sp
     const lift = run ? Math.max(0, Math.sin(ph + (sgn > 0 ? 0 : Math.PI)))*(amp/0.75) : 0;
     const hx = sgn*6.5*u, kx = sgn*7.5*u, ky = hipY + (22 - lift*12)*u, fx = sgn*7.5*u, fy = Math.min(0, -lift*15*u);
     ctx.strokeStyle = pants; ctx.lineWidth = 12*u; ctx.beginPath(); ctx.moveTo(hx, hipY); ctx.lineTo(kx, ky); ctx.stroke();
-    if (!G.lowFx){ ctx.strokeStyle = t.stripe; ctx.lineWidth = 2*u; ctx.beginPath(); ctx.moveTo(hx + sgn*5*u, hipY + 2*u); ctx.lineTo(kx + sgn*5*u, ky - 3*u); ctx.stroke(); }   // pant stripe on the outside
+    if (!G.lowFx && u > 0.6){ ctx.strokeStyle = t.stripe; ctx.lineWidth = 2*u; ctx.beginPath(); ctx.moveTo(hx + sgn*5*u, hipY + 2*u); ctx.lineTo(kx + sgn*5*u, ky - 3*u); ctx.stroke(); }   // pant stripe on the outside
     ctx.strokeStyle = t.c1; ctx.lineWidth = 9*u; ctx.beginPath(); ctx.moveTo(kx, ky); ctx.lineTo(fx, fy); ctx.stroke();   // sock
-    if (!G.lowFx && front){ ctx.fillStyle = '#f4f4f4'; ctx.beginPath(); ctx.arc(kx, ky, 5*u, 0, Math.PI*2); ctx.fill(); }   // knee pad
+    if (!G.lowFx && u > 0.6 && front){ ctx.fillStyle = '#f4f4f4'; ctx.beginPath(); ctx.arc(kx, ky, 5*u, 0, Math.PI*2); ctx.fill(); }   // knee pad
     ctx.fillStyle = '#111'; ctx.beginPath(); ctx.ellipse(fx, fy - 1*u, 5*u, 3.6*u, 0, 0, Math.PI*2); ctx.fill();   // cleat
   }
   ctx.translate(0, bob);
@@ -3995,7 +4055,7 @@ function drawPlayerFB(p, x, y, s, u, t, front, pants, helmet, mask, carrying, sp
   ctx.fillStyle = t.c1; ctx.strokeStyle = dk; ctx.lineWidth = Math.max(1, 1.2*u);
   ctx.beginPath(); ctx.moveTo(-19*u, -82*u); ctx.quadraticCurveTo(-19*u, -88*u, -12*u, -88*u); ctx.lineTo(12*u, -88*u); ctx.quadraticCurveTo(19*u, -88*u, 19*u, -82*u);
   ctx.lineTo(13*u, -47*u); ctx.lineTo(-13*u, -47*u); ctx.closePath(); ctx.fill(); ctx.stroke();
-  if (!G.lowFx){ ctx.fillStyle = 'rgba(255,255,255,.10)'; ctx.fillRect(-13*u, -86*u, 7*u, 37*u); ctx.fillStyle = 'rgba(0,0,0,.10)'; ctx.fillRect(7*u, -86*u, 6*u, 37*u); }
+  if (!G.lowFx && u > 0.6){ ctx.fillStyle = 'rgba(255,255,255,.10)'; ctx.fillRect(-13*u, -86*u, 7*u, 37*u); ctx.fillStyle = 'rgba(0,0,0,.10)'; ctx.fillRect(7*u, -86*u, 6*u, 37*u); }
   ctx.fillStyle = t.c2; ctx.fillRect(-13*u, -51*u, 26*u, 3.5*u); ctx.fillStyle = shade(pants, -0.35); ctx.fillRect(-13*u, -47.5*u, 26*u, 2.5*u);
   // shoulder pads
   for (const sgn of [-1, 1]){ ctx.fillStyle = shade(t.c1, 0.08); ctx.beginPath(); ctx.ellipse(sgn*14*u, -84*u, 9*u, 6*u, 0, Math.PI, Math.PI*2); ctx.lineTo(sgn*14*u + 9*u, -81*u); ctx.lineTo(sgn*14*u - 9*u, -81*u); ctx.closePath(); ctx.fill(); ctx.strokeStyle = dk; ctx.stroke(); }
@@ -4006,7 +4066,7 @@ function drawPlayerFB(p, x, y, s, u, t, front, pants, helmet, mask, carrying, sp
   ctx.fill();
   // the big number
   if (u*100 > 16){ ctx.font = '900 ' + (21*u) + 'px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    if (!G.lowFx){ ctx.lineWidth = 2.4*u; ctx.strokeStyle = dk; ctx.strokeText(String(p.num), 0, -66*u); }
+    if (!G.lowFx && u > 0.6){ ctx.lineWidth = 2.4*u; ctx.strokeStyle = dk; ctx.strokeText(String(p.num), 0, -66*u); }
     ctx.fillStyle = t.num; ctx.fillText(String(p.num), 0, -66*u); }
   arm(-1, false); arm(1, carrying && front);
   if (carrying){ if (front) drawBall(4*u, -63*u, s*0.9, 1.45, 0); else drawBall(20*u, -62*u, s*0.8, 1.2, 0); }
@@ -4022,7 +4082,7 @@ function drawPlayerFB(p, x, y, s, u, t, front, pants, helmet, mask, carrying, sp
     for (const sgn of [-1, 1]){ ctx.fillStyle = sc2; ctx.beginPath(); ctx.arc(sgn*10.5*u, -96*u, 2.2*u, 0, Math.PI*2); ctx.fill(); }   // side decals peeking out
     ctx.fillStyle = p.skin; ctx.beginPath(); ctx.ellipse(0, -92*u, 7*u, 6.5*u, 0, 0, Math.PI*2); ctx.fill();   // face
     const big = p.pos === 'OL' || p.pos === 'DL', mid = p.pos === 'LB' || p.pos === 'TE' || p.pos === 'RB';
-    if (!G.lowFx && !big && ((p.num || 0)*7 + p.team) % 5 === 0){ ctx.fillStyle = 'rgba(20,24,32,.85)'; ctx.fillRect(-7*u, -98*u, 14*u, 4.5*u); }   // visor
+    if (!G.lowFx && u > 0.6 && !big && ((p.num || 0)*7 + p.team) % 5 === 0){ ctx.fillStyle = 'rgba(20,24,32,.85)'; ctx.fillRect(-7*u, -98*u, 14*u, 4.5*u); }   // visor
     ctx.strokeStyle = mask; ctx.lineWidth = (big ? 2.1 : 1.8)*u; ctx.beginPath();
     ctx.moveTo(-8*u, -93.5*u); ctx.lineTo(8*u, -93.5*u); ctx.moveTo(-7*u, -88.5*u); ctx.lineTo(7*u, -88.5*u);
     if (mid || big){ ctx.moveTo(0, -93.5*u); ctx.lineTo(0, -86*u); }
@@ -4075,11 +4135,11 @@ function drawPlayerTV(p, x, y, s){
     const kx = sgn*1.5*u + Math.sin(th)*L1, ky = hipY + Math.cos(th)*L1;
     const sa = th - kb, fx = kx + Math.sin(sa)*L2, fy = Math.min(0, ky + Math.cos(sa)*L2);
     ctx.strokeStyle = sgn < 0 ? shade(pants, -0.18) : pants; ctx.lineWidth = 12*u; ctx.beginPath(); ctx.moveTo(sgn*2*u, hipY); ctx.lineTo(kx, ky); ctx.stroke();
-    if (!G.lowFx){ ctx.strokeStyle = sgn < 0 ? shade(t.stripe, -0.25) : t.stripe; ctx.lineWidth = 2.2*u; ctx.beginPath(); ctx.moveTo(sgn*2*u - 3.5*u, hipY + 2*u); ctx.lineTo(kx - 3.5*u, ky - 2*u); ctx.stroke(); }   // pant stripe
+    if (!G.lowFx && u > 0.6){ ctx.strokeStyle = sgn < 0 ? shade(t.stripe, -0.25) : t.stripe; ctx.lineWidth = 2.2*u; ctx.beginPath(); ctx.moveTo(sgn*2*u - 3.5*u, hipY + 2*u); ctx.lineTo(kx - 3.5*u, ky - 2*u); ctx.stroke(); }   // pant stripe
     ctx.strokeStyle = sgn < 0 ? shade(t.c1, -0.25) : t.c1; ctx.lineWidth = 9*u; ctx.beginPath(); ctx.moveTo(kx, ky); ctx.lineTo(fx, fy); ctx.stroke();   // sock
-    if (!G.lowFx){ ctx.fillStyle = sgn < 0 ? '#c9c9c9' : '#f4f4f4'; ctx.beginPath(); ctx.arc(kx, ky, 5*u, 0, Math.PI*2); ctx.fill(); }               // knee pad
+    if (!G.lowFx && u > 0.6){ ctx.fillStyle = sgn < 0 ? '#c9c9c9' : '#f4f4f4'; ctx.beginPath(); ctx.arc(kx, ky, 5*u, 0, Math.PI*2); ctx.fill(); }               // knee pad
     ctx.fillStyle = '#111'; ctx.save(); ctx.translate(fx, fy); ctx.rotate(sa*0.35); ctx.beginPath(); ctx.ellipse(3*u, -1*u, 7.5*u, 3.5*u, 0, 0, Math.PI*2); ctx.fill();
-    if (!G.lowFx){ ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.fillRect(-1*u, -2.5*u, 6*u, 1.2*u); } ctx.restore();          // cleat + swoosh-free stripe
+    if (!G.lowFx && u > 0.6){ ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.fillRect(-1*u, -2.5*u, 6*u, 1.2*u); } ctx.restore();          // cleat + swoosh-free stripe
   }
   ctx.translate(0, bob);
   // back arm
@@ -4108,7 +4168,7 @@ function drawPlayerTV(p, x, y, s){
   // torso: slight taper from the shoulders to the waist
   ctx.beginPath(); ctx.moveTo(-15*u, -82*u); ctx.quadraticCurveTo(-15*u, -87*u, -9*u, -87*u); ctx.lineTo(12*u, -87*u); ctx.quadraticCurveTo(18*u, -87*u, 18*u, -82*u);
   ctx.lineTo(14.5*u, -47*u); ctx.lineTo(-11*u, -47*u); ctx.closePath(); ctx.fill(); ctx.stroke();
-  if (!G.lowFx){ ctx.fillStyle = 'rgba(255,255,255,.12)'; ctx.beginPath(); ctx.moveTo(12*u, -86*u); ctx.lineTo(17*u, -82*u); ctx.lineTo(14*u, -49*u); ctx.lineTo(10*u, -49*u); ctx.closePath(); ctx.fill(); }  // rim light
+  if (!G.lowFx && u > 0.6){ ctx.fillStyle = 'rgba(255,255,255,.12)'; ctx.beginPath(); ctx.moveTo(12*u, -86*u); ctx.lineTo(17*u, -82*u); ctx.lineTo(14*u, -49*u); ctx.lineTo(10*u, -49*u); ctx.closePath(); ctx.fill(); }  // rim light
   ctx.fillStyle = t.c2; ctx.fillRect(-11.5*u, -51*u, 26.5*u, 3.5*u);
   ctx.fillStyle = shade(pants, -0.35); ctx.fillRect(-11.5*u, -47.5*u, 26.5*u, 2.5*u);   // belt
   // shoulder pads: a rounded cap over each shoulder (no rim)
@@ -4138,7 +4198,7 @@ function drawPlayerTV(p, x, y, s){
   ctx.fillStyle = 'rgba(255,255,255,.3)'; ctx.beginPath(); ctx.arc(0, -100*u, 3.5*u, 0, Math.PI*2); ctx.fill();
   ctx.fillStyle = p.skin; ctx.beginPath(); ctx.arc(13*u, -93*u, 4*u, 0, Math.PI*2); ctx.fill();
   { const big = p.pos === 'OL' || p.pos === 'DL', mid = p.pos === 'LB' || p.pos === 'TE' || p.pos === 'RB';
-    if (!G.lowFx && !big && ((p.num || 0)*7 + p.team) % 5 === 0){ ctx.fillStyle = 'rgba(20,24,32,.85)'; ctx.beginPath(); ctx.moveTo(12*u, -100*u); ctx.quadraticCurveTo(17*u, -99*u, 17.5*u, -95*u); ctx.lineTo(12*u, -94*u); ctx.closePath(); ctx.fill();
+    if (!G.lowFx && u > 0.6 && !big && ((p.num || 0)*7 + p.team) % 5 === 0){ ctx.fillStyle = 'rgba(20,24,32,.85)'; ctx.beginPath(); ctx.moveTo(12*u, -100*u); ctx.quadraticCurveTo(17*u, -99*u, 17.5*u, -95*u); ctx.lineTo(12*u, -94*u); ctx.closePath(); ctx.fill();
       ctx.fillStyle = 'rgba(160,200,255,.35)'; ctx.fillRect(13*u, -99*u, 3*u, 1.2*u); }   // tinted visor
     ctx.strokeStyle = mask; ctx.lineWidth = (big ? 2.2 : 1.9)*u; ctx.beginPath();
     ctx.moveTo(13*u, -101*u); ctx.quadraticCurveTo(19*u, -96*u, 15*u, -85*u);                                  // outer frame
@@ -4147,7 +4207,7 @@ function drawPlayerTV(p, x, y, s){
     if (mid || big){ ctx.moveTo(15.5*u, -93*u); ctx.lineTo(15.5*u, -86*u); }                                    // center post
     if (big){ ctx.moveTo(11.5*u, -90.5*u); ctx.lineTo(18*u, -90.5*u); ctx.moveTo(13*u, -86*u); ctx.lineTo(13*u, -93*u); }  // lineman cage
     ctx.stroke();
-    if (!G.lowFx){ ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = 1.6*u; ctx.beginPath(); ctx.moveTo(14*u, -85.5*u); ctx.lineTo(18*u, -83*u); ctx.stroke(); } }  // chin strap
+    if (!G.lowFx && u > 0.6){ ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = 1.6*u; ctx.beginPath(); ctx.moveTo(14*u, -85.5*u); ctx.lineTo(18*u, -83*u); ctx.stroke(); } }  // chin strap
   // front arm (and ball)
   if (carrying){ arm(-0.3, true, 1.6); ctx.restore(); ctx.save(); ctx.translate(x, y + bob); if (dive) ctx.rotate(fd*1.25); else if (down){ const e = fall > 0 ? fall*fall*(3 - 2*fall) : 1; ctx.rotate((p.fallBack ? -1 : 1)*fd*1.5*e); ctx.translate(0, 10*u*e); } ctx.scale(fd, 1); drawBall(12*u, -64*u, s*0.9, 0.5, 0); }
   else if (celeb || cheerB) arm(Math.PI*0.92, true, 0.1); else if (dive) arm(2.2, true, 0.15); else if (p.wrapped) arm(1.2, true, 0.6); else arm(a*1.2, true);
@@ -4155,7 +4215,7 @@ function drawPlayerTV(p, x, y, s){
 }
 
 function drawScene(){
-  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.setTransform(DPR*RS, 0, 0, DPR*RS, 0, 0);
   ctx.fillStyle = '#0c1610'; ctx.fillRect(0, 0, VW, VH);
   if (!G.tm[0]) return;
   if (!turfPat) makeTurf();
@@ -4542,20 +4602,43 @@ function step(dt){
   updateFX(dt);
   kp.clear();
 }
+// ---- graphics: Auto starts at up to ~1600 pixels wide and steps the render scale down (then drops the extra
+// effects) while frames are slow, and back up when there is room; Best quality = full resolution, all effects;
+// Fastest = reduced resolution and effects from the start.
+function gfxCap(){ return Math.min(1, 1600/Math.max(1, VW*DPR)); }
+function setRS(v){ v = Math.round(v*100)/100; if (v === RS) return; RS = v; resize(); }
+function applyGfx(){
+  const m = S.gfx || 'auto';
+  if (m === 'quality'){ G.lowFx = false; setRS(1); }
+  else if (m === 'fast'){ G.lowFx = true; setRS(Math.max(0.45, gfxCap()*0.7)); }
+  else { G.lowFx = false; setRS(gfxCap()); }
+  G.slowT = 0; G.fastT = 0;
+}
+function autoGfx(dt){
+  if ((S.gfx || 'auto') !== 'auto' || G.time < 3) return;
+  if (G.fps > 0.024){                                   // under ~42 frames a second
+    G.slowT = (G.slowT || 0) + dt; G.fastT = 0;
+    if (G.slowT > 1.5){ G.slowT = 0; if (RS > 0.55) setRS(Math.max(0.5, RS*0.85)); else G.lowFx = true; }
+  } else if (G.fps < 0.0175){                           // comfortably near 60
+    G.fastT = (G.fastT || 0) + dt; G.slowT = 0;
+    if (G.fastT > 6){ G.fastT = 0; if (RS < gfxCap()) setRS(Math.min(gfxCap(), RS*1.12)); }
+  } else { G.slowT = 0; G.fastT = 0; }
+}
 function frame(ts){
   const dt = last ? Math.min(0.05, (ts - last)/1000) : 0.016; last = ts;
   G.fps = (G.fps || 0.016)*0.97 + dt*0.03;
-  if (!G.lowFx && G.fps > 0.026 && G.time > 4){ G.slowT = (G.slowT || 0) + dt; if (G.slowT > 2) G.lowFx = true; } else G.slowT = 0;
+  autoGfx(dt);
   step(dt); draw();
   requestAnimationFrame(frame);
 }
 initMenus();
+applyGfx();
 setEmu('mouse');
 try { if (/xbox/i.test(navigator.userAgent)) $('xboxTip').style.display = 'block'; } catch(e){}
 section('Main');
 startDemo();
 if (!window.__NO_LOOP__) requestAnimationFrame(frame);
-window.__gs = {G, step, draw, drawPlayerTV, get ctx(){ return ctx; }, get DPR(){ return DPR; }, get VW(){ return VW; }, get VH(){ return VH; }, press:c => kp.add(c), keyDown:(c, v) => { kd[c] = v; }, get P(){ return P; }, get S(){ return S; },
+window.__gs = {G, step, draw, applyGfx, get RS(){ return RS; }, get BAND(){ return BAND; }, drawPlayerTV, get ctx(){ return ctx; }, get DPR(){ return DPR; }, get VW(){ return VW; }, get VH(){ return VH; }, press:c => kp.add(c), keyDown:(c, v) => { kd[c] = v; }, get P(){ return P; }, get S(){ return S; },
   beginGame, startExhibition, showPlayCall, startReplay, schoolTune, playTune, playCadence, bandOut, newSeason, simSeasonGame, playSeasonGame, userGame, standings, renderSeason, refreshEditor, section};
 })();
 </script>
