@@ -2296,6 +2296,8 @@ function clap(){                                   // the huddle breaks
 // ================================================================== college overtime
 // Each period both teams get one possession from the opponent's 25 (no game clock). Touchdowns in the second
 // overtime must go for two; from the third overtime on, the teams alternate single two-point plays. No ties.
+// how the announcers say it: overtime, double overtime, triple overtime, quadruple overtime, then "the fifth overtime"...
+function otWords(n){ return n <= 1 ? 'overtime' : n === 2 ? 'double overtime' : n === 3 ? 'triple overtime' : n === 4 ? 'quadruple overtime' : 'the ' + (['','','','','','fifth','sixth','seventh','eighth','ninth','tenth'][n] || n + 'th') + ' overtime'; }
 const otLabel = () => G.otP > 1 ? G.otP + 'OT' : 'OT';
 function startOT(){
   G.ot = true; G.quarter = 5; G.otP = 0; G.pendingKO = null; G.pendingPAT = null; G.lastRunoff = 0;
@@ -2310,9 +2312,9 @@ function otPeriod(){
   if (G.otP > 1){
     G.otFirst = 1 - G.otFirst;
     flash(otLabel() + (G.otP >= 3 ? ' · TWO-POINT PLAYS' : ''), G.otP === 2 ? 'Touchdowns must go for two' : G.otP >= 3 ? 'Each team runs one two-point play' : '', 2.4);
-    say(G.otP === 2 ? 'Still tied! On to the second overtime, and now a touchdown has to be followed by a two-point try.' :
-        G.otP === 3 ? 'Still tied after two overtimes. Now it is a two-point shootout: one play each from the three.' :
-        'Still tied! Overtime number ' + G.otP + '. Another round of two-point plays.', 0, 2);
+    say(G.otP === 2 ? 'Still tied! We are going to double overtime, and now a touchdown has to be followed by a two-point try.' :
+        G.otP === 3 ? 'Still tied! We are headed to triple overtime. Now it is a two-point shootout: one play each from the three.' :
+        'Still tied! We are going to ' + otWords(G.otP) + '. Another round of two-point plays.', 0, 2);
   }
   otPossession(G.otFirst);
 }
@@ -2381,7 +2383,7 @@ function gameOver(){
   if (G.demo){ startDemo(); return; }
   G.mode = 'over';
   const [a, b] = G.score;
-  { const w = a === b ? -1 : a > b ? 0 : 1; say(w < 0 ? 'And this one ends in a tie, ' + a + ' to ' + b + '.' : 'That will do it! ' + tname(w) + ' wins it' + (G.ot ? ' in ' + (G.otP > 1 ? G.otP + ' overtimes' : 'overtime') : '') + ', ' + Math.max(a, b) + ' to ' + Math.min(a, b) + '!', 0, 2);
+  { const w = a === b ? -1 : a > b ? 0 : 1; say(w < 0 ? 'And this one ends in a tie, ' + a + ' to ' + b + '.' : 'That will do it! ' + tname(w) + ' wins it' + (G.ot ? ' in ' + otWords(G.otP) : '') + ', ' + Math.max(a, b) + ' to ' + Math.min(a, b) + '!', 0, 2);
     if (w >= 0) say(pick(['What a game. ' + G.tm[w].nick + ' fans are going to enjoy this one.', 'A big win for ' + G.tm[w].name + '.']), 1, 2); }
   let t = a === b ? 'FINAL · TIE' : ((a > b ? 0 : 1) === HUMAN ? 'YOU WIN!' : 'FINAL' + (G.ot ? ' · ' + otLabel() : ''));
   let sub = '';
