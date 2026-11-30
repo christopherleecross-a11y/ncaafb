@@ -964,7 +964,7 @@ function setupFG(){
   const eff = dist - (r.kpw - 75)*0.3 + W().kick;
   const good = Math.random() < clamp(0.99 - Math.max(0, eff-22)*0.018, 0.03, 0.99);
   const holder = byRole(off, 'QB');
-  startKick({type:'fg', dist, good, from:{x:holder.x, y:holder.y}, kicker,
+  startKick({type:'fg', dist, good, from:{x:holder.x, y:holder.y}, kicker, holder,
     to:{x: P.dir === 1 ? 120 : 0, y: FW/2}, T:(1.2 + dist*0.012)/FG_CROSS, peak:6 + dist*0.08, kr:r});
   fgPath(P.kick, FW/2 + (good ? rand(-2,2) : (Math.random()<0.5?-1:1)*rand(3.8,6.5)));
   if (HUMAN === off) P.kick.meter = {stage:0, t:0, cur:0};
@@ -990,6 +990,10 @@ function setupKickoff(kTeam, fromYd, onside){
 }
 function startKick(k){
   k.t = 0; k.done = false;
+  // field goals, extra points and punts start with a snap: center to holder (or punter), then the kick
+  if (k.type === 'fg'){ k.snapT = 0.32; k.kickAt = 0.95; }
+  else if (k.type === 'punt'){ k.snapT = 0.5; k.kickAt = 0.95; }
+  else k.kickAt = 0.6;
   P.kick = k; P.isKick = true; P.ret = k.ret || null;
   if (k.type === 'ko'){ P.phase = 'kick'; P.prevP = null; } else { P.phase = 'walk'; P.afterWalk = 'kick'; }
   P.ball = {state:'kick', holder:null, x:k.from.x, y:k.from.y, h:0, from:k.from, to:k.to};
@@ -1010,19 +1014,32 @@ function updateKick(dt){
         const wob = 1.25 - k.kr.awr*0.004;
         m.acc = clamp((m.t > 4 ? rand(-0.4, 0.4) : m.cur)*wob, -1, 1); m.stage = 2;
         if (k.type === 'punt') finishPunt(k, m.power, m.acc); else finishFG(k, m.power, m.acc);
-        k.t = 0.45;
+        k.t = 0;
       }
     }
     for (const p of P.players){ timers(p, dt); p.dvx = 0; p.dvy = 0; integrate(p, dt); }
     return;
   }
   k.t += dt;
-  const b = P.ball, dir = P.dir;
-  const s = clamp((k.t - 0.6)/k.T, 0, 1);
-  if (k.t >= 0.6){ b.x = k.from.x + (k.to.x - k.from.x)*s; b.y = k.from.y + (k.to.y - k.from.y)*s; b.h = 4*k.peak*s*(1-s); }
+  const b = P.ball, dir = P.dir, KA = k.kickAt || 0.6, placed = k.type === 'fg';
+  const s = clamp((k.t - KA)/k.T, 0, 1), h0 = placed ? -0.85 : 0;
+  if (k.t >= KA){ b.x = k.from.x + (k.to.x - k.from.x)*s; b.y = k.from.y + (k.to.y - k.from.y)*s; b.h = 4*k.peak*s*(1-s) + h0*(1 - s); }
+  else if (k.snapT){
+    if (!k.cpos){ const C = byRole(P.off, 'C'); k.cpos = C ? {x:C.x + dir*0.4, y:C.y} : {x:P.lx, y:P.by}; k.kpos = k.kicker ? {x:k.kicker.x, y:k.kicker.y} : null; if (k.holder) k.holder.kneel = true; }
+    if (k.t < k.snapT){ const u = k.t/k.snapT; b.x = k.cpos.x + (k.from.x - k.cpos.x)*u; b.y = k.cpos.y + (k.from.y - k.cpos.y)*u; b.h = -0.8 + (placed ? 0.35 : 0.8)*u + Math.sin(u*Math.PI)*0.35; }
+    else { b.x = k.from.x; b.y = k.from.y; b.h = placed ? -0.85 : 0; }                // the holder spots it / the punter has it
+  }
+  // the kicker's approach: two steps to the ball, then the leg swing
+  if (k.kicker && k.kpos && k.t < KA && placed){
+    const u = clamp((k.t - k.snapT*0.6)/(KA - k.snapT*0.6), 0, 1), tx = k.from.x - dir*0.8, ty = k.from.y - 0.45;
+    const nx = k.kpos.x + (tx - k.kpos.x)*u, ny = k.kpos.y + (ty - k.kpos.y)*u;
+    k.kicker.vx = (nx - k.kicker.x)/Math.max(dt, 1e-3); k.kicker.vy = (ny - k.kicker.y)/Math.max(dt, 1e-3); k.kicker.x = nx; k.kicker.y = ny;
+    k.kicker.stride += Math.hypot(k.kicker.vx, k.kicker.vy)*dt*1.9; k.kicker.face = dir === 1 ? 0 : Math.PI;
+  }
+  if (k.kicker && k.t >= KA && !k.swung && k.type !== 'ko'){ k.swung = true; k.kicker.kickT = 0.38; }
   for (const p of P.players){
     timers(p, dt);
-    if (k.type === 'fg' || k.t < 0.6){ p.dvx = 0; p.dvy = 0; }
+    if (k.type === 'fg' || k.t < KA){ p.dvx = 0; p.dvy = 0; if (p === k.kicker && placed && k.t < KA) continue; }
     else if (p === k.ret) goto(p, k.to.x, k.to.y, 1);
     else if (p.team === P.off){
       if (p === k.kicker) goto(p, p.x + dir*3, p.y, 0.4);
@@ -1053,7 +1070,10 @@ function updateKick(dt){
       return;
     }
     const tbLine = k.type === 'ko' ? 103 : 100;
-    if (k.landYd >= tbLine){ P.phase = 'dead'; P.deadT = 1.3; P.result = {kind:'tb'}; flash('Touchback', '', 1.3); return; }
+    if (k.landYd >= tbLine){
+      if (k.type === 'ko' && k.ret && Math.hypot(k.ret.x - k.to.x, k.ret.y - k.to.y) < 6){ const r = k.ret; r.x = k.to.x; r.y = k.to.y; r.vx = r.vy = 0; r.kneel = true; P.ball = {state:'held', holder:r, x:r.x, y:r.y, h:0}; }
+      P.phase = 'dead'; P.deadT = 1.3; P.result = {kind:'tb'}; flash('Touchback', '', 1.3); return;
+    }
     const ret = k.ret;
     ret.x = k.to.x; ret.y = k.to.y; ret.vx = 0; ret.vy = 0;
     if (k.type === 'punt'){
@@ -1136,7 +1156,7 @@ function nearestOpp(p){ let best = null, bd = 99; for (const o of P.players){ if
 function covOf(p){ return ((HUMAN >= 0 && p.team !== HUMAN) ? D.cover : 0.72)*(0.8 + p.r.awr*0.0028); }
 
 function think(p, dt){
-  if (p.stunT > 0 || p.diveT > 0 || p.wrapped){ p.dvx = 0; p.dvy = 0; return; }
+  if (p.stunT > 0 || p.diveT > 0 || p.wrapped || p.kneel){ p.dvx = 0; p.dvy = 0; return; }
   if (p.human){ humanMove(p, dt); return; }
   if (P.ball.state === 'loose'){ goto(p, P.ball.x, P.ball.y, 1); return; }
   const b = P.ball, car = b.state === 'held' ? b.holder : null, run = isRunPhase();
@@ -1708,6 +1728,7 @@ function timers(p, dt){
   if (p.spinT > 0) p.spinT -= dt;
   if (p.stumbleT > 0) p.stumbleT -= dt;
   if (p.toeT > 0) p.toeT -= dt;
+  if (p.kickT > 0) p.kickT -= dt;
 }
 
 // ================================================================== play loop & rules
@@ -1740,7 +1761,8 @@ function updatePlay(dt){
     P.handed = true;
     if (HUMAN === P.off) setHuman(rb);
   }
-  if (op.type === 'kneel' && P.t > 0.5){ endPlay('tackle'); return; }
+  if (op.type === 'kneel' && P.t > 0.2 && P.qb) P.qb.kneel = true;
+  if (op.type === 'kneel' && P.t > 0.6){ endPlay('tackle'); return; }
   if (op.type === 'spike' && P.t > 0.35){ endPlay('inc', 'Spiked'); return; }
   if (HUMAN >= 0) humanActions();
   P.claims.clear();
@@ -1760,11 +1782,12 @@ function endPlay(kind, why, tackler){
   if (kind === 'inc' || !car){ P.result = {kind:'inc'}; flash('Incomplete', why || '', 1.4); }
   else {
     P.result = {kind, team:car.team, x:car.x, y:car.y, by:car, tackler};
-    if (kind === 'tackle'){ hitSound(); car.fallT = 0.001; if (tackler && Math.random() < 0.75) tackler.fallT = 0.001; }
+    if (kind === 'tackle' && P.op && P.op.type === 'kneel') car.kneel = true;              // victory formation: he takes a knee
+    else if (kind === 'tackle'){ hitSound(); car.fallT = 0.001; if (tackler && Math.random() < 0.75) tackler.fallT = 0.001; }
     const tryNow = G.tryTeam !== null && G.tryTeam !== undefined;
     if (kind === 'td' && tryNow){ flash('TWO-POINT TRY GOOD!', car.name + ' · ' + tname(car.team), 2); cheer(car.team); }
     else if (kind === 'td'){ flash('TOUCHDOWN!', car.name + ' · ' + tname(car.team), 2.2); cheer(car.team); if (!G.demo) spawnConfetti(car.team); }
-    if (kind === 'tackle') spawnTurf(car.x, car.y, 12);
+    if (kind === 'tackle' && !car.kneel) spawnTurf(car.x, car.y, 12);
     if (car === P.qb && !P.isKick && !P.turnover && P.op.type !== 'kneel' && ydOf(P.off, car.x) <= G.los && kind === 'tackle') flash('SACK!', '', 1.3);
   }
   try { refsDead(kind === 'inc' || !car ? 'inc' : kind, car); } catch(e){}
@@ -2191,6 +2214,10 @@ function finishWalk(){
   if (P.ball && P.ball.state === 'held' && P.ball.holder){ P.ball.x = P.ball.holder.x; P.ball.y = P.ball.holder.y; }
   P.phase = P.afterWalk || 'presnap';
   if (P.phase === 'presnap') P.pre = 0.9;
+  if (P.kick && P.kick.snapT){                                  // ball on the ground at the center, holder down on a knee
+    const C = byRole(P.off, 'C'); if (C){ P.ball.x = C.x + P.dir*0.4; P.ball.y = C.y; P.ball.h = -0.8; }
+    if (P.kick.holder) P.kick.holder.kneel = true;
+  }
 }
 function updateWalk(dt){
   if (!P.walk) initWalk();
@@ -2232,6 +2259,7 @@ function idleUpdate(dt){
   P.idle.t += dt;
   for (const p of P.players){
     timers(p, dt);
+    if (p.kneel){ if (P.idle.t > 1.1) p.kneel = false; else { p.dvx = p.dvy = 0; continue; } }
     if (getUp(p, dt)){ p.dvx = 0; p.dvy = 0; p.vx *= 0.8; p.vy *= 0.8; continue; }
     if (!p.islot) continue;
     const dd = Math.hypot(p.islot.x - p.x, p.islot.y - p.y);
@@ -3748,7 +3776,7 @@ function drawPlayerTV(p, x, y, s){
     if (p.stam < 0.99){ ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(x - 25*u, y - 118*u, 50*u, 5); ctx.fillStyle = '#ffeb3b'; ctx.fillRect(x - 25*u, y - 118*u, 50*u*p.stam, 5); } }
   // which way is he facing on screen? (+y in field space points at the camera)
   { const sn = Math.sin(p.face || 0);
-    if (dive || down || celeb || p.wrapped || p.stiffT > 0 || p.toeT > 0) p.fv = 's';
+    if (dive || down || celeb || p.wrapped || p.stiffT > 0 || p.toeT > 0 || p.kneel || p.kickT > 0) p.fv = 's';
     else if (Math.abs(sn) > 0.72) p.fv = sn > 0 ? 'f' : 'b';
     else if (Math.abs(sn) < 0.5 || !p.fv) p.fv = 's'; }
   if (p.fv === 'f' || p.fv === 'b'){ drawPlayerFB(p, x, y, s, u, t, p.fv === 'f', pants, helmet, mask, carrying, spd, cheerB); return; }
@@ -3761,13 +3789,15 @@ function drawPlayerTV(p, x, y, s){
   else if (p.stumbleT > 0) ctx.rotate(fd*(0.38 + Math.sin(G.time*22)*0.08));
   else if (spd > 3) ctx.rotate(fd*0.12);
   ctx.scale(fd, 1); ctx.lineCap = 'round';
-  const amp = Math.min(0.75, spd/6), running = !(dive || down) && amp > 0.05;
-  const bob = running ? -Math.abs(Math.cos(p.stride))*5*u*(amp/0.75) : 0;
+  const kneel = p.kneel && !dive && !down, amp = Math.min(0.75, spd/6), running = !(dive || down || kneel) && amp > 0.05;
+  const bob = kneel ? 19*u : running ? -Math.abs(Math.cos(p.stride))*5*u*(amp/0.75) : 0;
   const hipY = -47*u + bob, L1 = 23*u, L2 = 23*u;
   // legs (back leg first): thigh swings, knee folds as the leg comes through, heel kicks up behind
   for (const sgn of [-1, 1]){
     let th, kb;
     if (dive || down){ th = sgn*0.15; kb = 0.2; }
+    else if (kneel){ if (sgn > 0){ th = 1.25; kb = 1.25; } else { th = -0.12; kb = 1.45; } }      // front foot planted, back knee on the turf
+    else if (p.kickT > 0){ const w = 1 - p.kickT/0.38; if (sgn > 0){ th = -0.8 + w*2.7; kb = 0.9*(1 - w) + 0.05; } else { th = 0.08; kb = 0.05; } }   // the kicking leg swings through
     else { const ph = p.stride + (sgn > 0 ? 0 : Math.PI); th = Math.sin(ph)*amp*1.05; kb = 0.12 + (Math.max(0, Math.cos(ph))*1.5 + 0.25)*(amp/0.75); }
     const kx = sgn*1.5*u + Math.sin(th)*L1, ky = hipY + Math.cos(th)*L1;
     const sa = th - kb, fx = kx + Math.sin(sa)*L2, fy = Math.min(0, ky + Math.cos(sa)*L2);
