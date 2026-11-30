@@ -98,7 +98,7 @@
       </div>
       <div class="opts">
         <label>Quarter length
-          <select id="qlen"><option value="120">2 minutes</option><option value="180">3 minutes</option><option value="300">5 minutes</option></select>
+          <select id="qlen"><option value="120">2 minutes</option><option value="180">3 minutes</option><option value="300">5 minutes</option><option value="480">8 minutes</option><option value="900">15 minutes (full)</option></select>
         </label>
         <label>Difficulty
           <select id="diff"><option value="rookie">Rookie</option><option value="varsity">Varsity</option><option value="allam">All-American</option></select>
@@ -776,6 +776,8 @@ function annPlay(){
   else line = gain >= 15 ? name + ' ' + pick(['bursts through the line', 'finds a crease', 'breaks a tackle']) + ', a gain of ' + gain + '!' : gain > 0 ? name + ' ' + pick(['carries', 'runs', 'picks up']) + ' ' + gain + (gain === 1 ? ' yard' : ' yards') + (tk ? ', ' + tk + ' on the stop' : '') + '.' : gain === 0 ? name + ' is stopped for no gain' + (tk ? ' by ' + tk : '') + '.' : name + ' is dropped for a loss of ' + (-gain) + '.';
   if (gain >= toGo && P.op.type !== 'kneel') line += down >= 3 ? ' And that will move the chains!' : ' First down.';
   say(line, 0, gain >= 20 ? 1 : 0);
+  if (P.divingCatch){ say(pick(['What a diving grab by ' + name + '!', name + ' lays out and hauls it in!', 'Full extension! What a catch.']), 1, 1); return; }
+  if (P.toeTap){ say(pick(['He got a foot down! Great sideline awareness.', 'Look at the footwork on the sideline!', 'Toe-tap. Only needs one foot in college.']), 1, 1); return; }
   if (r.big){ say(pick(['What a hit by ' + tk + '!', 'Oh, ' + tk + ' lit him up!', 'He got blown up by ' + tk + '!']), 1, 1); return; }
   if (r.gang && r.gang.length >= 3 && Math.random() < 0.8){ say('Gang tackle. ' + r.gang.slice(0, 3).map(lastName).join(', ') + ', everybody in on that one.', 1); return; }
   if (r.drive >= 2 && Math.random() < 0.8){ say(pick([name + ' kept the legs churning for a few extra yards.', 'Look at ' + name + ' drag the pile forward!', 'He fell forward for a couple more. That is effort.']), 1); return; }
@@ -869,6 +871,7 @@ const byRole = (team, role) => P.players.find(p => p.team === team && p.role ===
 function basePlay(off, op, dp){
   const dir = dirOf(off), lx = losX(off, G.los), by = G.ballY, prev = P && P.players && G.mode !== 'title' ? P.players : null;
   G.flags = [];
+  if (op && op.type !== 'ko' && !G.patNow && (G.tryTeam === null || G.tryTeam === undefined)) driveTick();
   P = {off, def:1-off, dir, lx, by, op, dp, t:0, phase:'walk', afterWalk:'presnap', prevP:prev, prevIdle:!!(prev && P.idle && P.idle.t > 1.2), pre:0.9, players:[], ball:null, human:null, qb:null,
        thrown:false, handed:false, turnover:false, qbScramble:false, nextRead:0, result:null, kick:null, isKick:false, claims:new Set()};
   P.rel = (rx, ry) => ({x: lx + dir*rx, y: by + dir*ry});
@@ -1138,7 +1141,8 @@ function think(p, dt){
   const b = P.ball, car = b.state === 'held' ? b.holder : null, run = isRunPhase();
   if (car === p){ if (p === P.qb && !run){ qbAI(p); return; } carrierAI(p); return; }
   if (b.state === 'air'){
-    if (p === b.target){ goto(p, b.to.x, b.to.y, 1); return; }
+    if (b.tipped && Math.hypot(p.x - b.to.x, p.y - b.to.y) < 9){ goto(p, b.to.x, b.to.y, 1); return; }
+    if (p === b.target){ goto(p, b.to.x, clamp(b.to.y, 0.4, FW - 0.4), 1); return; }
     if (p.team !== b.team && p.blockT <= 0 && Math.hypot(p.x - b.to.x, p.y - b.to.y) < 12*covOf(p)){ goto(p, b.to.x, b.to.y, 1); return; }
   }
   if (run && car){ if (p.team === car.team) blockAI(p, car); else pursue(p, car); return; }
@@ -1321,6 +1325,143 @@ function updateWrap(dt){
 }
 function endWrap(){ const w = P.wrap; if (!w) return; w.car.wrapped = false; for (const o of w.tk) o.wrapped = false; P.wrap = null; }
 
+// ================================================================== passing extras: tips at the line, diving catches, sideline toe-taps
+// when a pass leaves the QB's hand, a defensive lineman in the throwing lane may get a hand on it
+function checkTip(b, qb){
+  const L = Math.hypot(b.to.x - qb.x, b.to.y - qb.y); if (L < 3) return;
+  const ux = (b.to.x - qb.x)/L, uy = (b.to.y - qb.y)/L, v = L/b.T;
+  for (const d of P.players){
+    if (d.team === P.def && d.pos === 'DL' && d.stunT <= 0){
+      const px = d.x - qb.x, py = d.y - qb.y, along = px*ux + py*uy, off = Math.abs(-px*uy + py*ux);
+      if (along > 1 && along < 10.5 && off < 1.2 && Math.random() < 0.07 + (d.r.awr - 70)*0.0015){ b.tipper = d; b.tipAt = along/v; return; }
+    }
+  }
+}
+function tipBall(){
+  const b = P.ball, d = b.tipper;
+  const to = {x:d.x + P.dir*rand(-1.5, 6), y:clamp(d.y + rand(-5, 5), 1, FW - 1)};
+  P.ball = {state:'air', holder:null, team:b.team, from:{x:b.x, y:b.y}, to, t:0, T:rand(0.75, 1.15), x:b.x, y:b.y, h:b.h, peak:rand(1.6, 2.6), target:null, tipped:true};
+  P.tipped = d; d.sig = null;
+  flash('TIPPED!', d.name, 1.1); say(pick(['Tipped at the line!', 'Batted up in the air!', 'Got a hand on it at the line!']), 0, 1);
+}
+// a receiver a step short of the ball lays out for it
+function checkDive(b){
+  b.diveChecked = true;
+  const r = b.target; if (!r || r.stunT > 0 || r.diveT > 0 || r.team !== b.team) return;
+  const left = b.T - b.t, d = Math.hypot(r.x + r.vx*left - b.to.x, r.y + r.vy*left - b.to.y);
+  if (((b.err > 0.9 && b.err < 3.2) || (d > 1.3 && d < 3.4)) && b.to.y > 0.3 && b.to.y < FW - 0.3 && Math.random() < 0.8){
+    const dx = b.to.x - r.x, dy = b.to.y - r.y, m = Math.hypot(dx, dy) || 1;
+    r.ddx = dx/m; r.ddy = dy/m; r.diveT = left + 0.12; r.divingCatch = true; spawnTurf(r.x, r.y, 4);
+  }
+}
+// ================================================================== TV graphics: drive summary, player stat cards
+const gameElapsed = () => (Math.min(G.quarter, 4) - 1)*G.qlen + (G.qlen - G.clock);
+function driveTick(){
+  if (!G.drive || G.drive.team !== G.poss || G.drive.done) G.drive = {team:G.poss, plays:0, startLos:G.los, startT:gameElapsed(), done:false};
+  G.drive.plays++;
+}
+function driveScored(team, endLos){
+  const d = G.drive; if (!d || d.team !== team || d.done) return;
+  d.done = true;
+  const yds = Math.max(0, Math.round(endLos - d.startLos)), secs = Math.max(0, Math.round(gameElapsed() - d.startT));
+  showLower({kind:'drive', team, title:'SCORING DRIVE · ' + tname(team).toUpperCase(), main:d.plays + (d.plays === 1 ? ' PLAY' : ' PLAYS') + '   ·   ' + yds + ' YARDS   ·   ' + Math.floor(secs/60) + ':' + String(secs % 60).padStart(2, '0'), delay:2.2, t:5});
+}
+function showLower(o){ G.lower = Object.assign({t:4.5, delay:0}, o); G.lower.t0 = G.lower.t; G.cardCD = 3; }
+function statLine(s, kind){
+  const td = n => n ? ' · ' + n + ' TD' : '';
+  if (kind === 'pass') return s.pc + '/' + s.pa + ' · ' + s.py + ' YDS' + td(s.ptd) + (s.pint ? ' · ' + s.pint + ' INT' : '');
+  if (kind === 'rush') return s.ra + ' CAR · ' + s.ry + ' YDS' + td(s.rtd);
+  if (kind === 'rec') return s.rec + ' REC · ' + s.rey + ' YDS' + td(s.retd);
+  return s.tk + ' TKL' + (s.sk ? ' · ' + s.sk + (s.sk === 1 ? ' SACK' : ' SACKS') : '') + (s.int ? ' · ' + s.int + ' INT' : '');
+}
+function statCard(p, kind){
+  const s = stat(p); if (!s || !s.name) return;
+  const pos = kind === 'pass' ? 'QB' : kind === 'rush' ? (p.pos === 'QB' ? 'QB' : 'RB') : kind === 'rec' ? (p.pos || 'WR') : (p.pos || 'DEF');
+  showLower({kind:'card', team:p.team, num:p.num, title:pos + ' · ' + tname(p.team).toUpperCase(), main:p.name.toUpperCase(), line:statLine(s, kind), t:4.5});
+}
+// after each scrimmage play, now and then put up a card for the player who just made it
+function maybeCard(){
+  if (G.demo || !P || P.isKick || (G.cardCD = (G.cardCD || 0) - 1) > 0 || (G.lower && G.lower.t > 0)) return;
+  const r = P.result; if (!r || r.kind === 'td' || r.kind === 'pen') return;
+  if (P.catcher && !P.turnover){ const s = stat(P.catcher); if (s.rec >= 2 && Math.random() < 0.5) return statCard(P.catcher, 'rec'); }
+  if (P.passer && P.thrown && !P.turnover){ const s = stat(P.passer); if (s.pa >= 4 && Math.random() < 0.35) return statCard(P.passer, 'pass'); }
+  if (r.by && !P.thrown && r.team === P.off && r.by.pos === 'RB'){ const s = stat(r.by); if (s.ra >= 4 && Math.random() < 0.4) return statCard(r.by, 'rush'); }
+  if (r.tackler){ const s = stat(r.tackler); if ((s.sk >= 1 && r.by === P.qb) || (s.tk >= 4 && Math.random() < 0.2)) return statCard(r.tackler, 'def'); }
+}
+function updateLower(dt){
+  const L = G.lower; if (!L) return;
+  if (L.delay > 0){ L.delay -= dt; return; }
+  L.t -= dt; if (L.t <= 0) G.lower = null;
+}
+function drawLower(top, H){
+  const L = G.lower; if (!L || L.delay > 0 || G.replay) return;
+  const a = clamp(Math.min(L.t0 - L.t, L.t)*3, 0, 1), tm = TM(L.team);
+  const w = Math.min(600, VW*0.62), h = L.line ? 70 : 60, x = 22, y = top + H - h - 12, bw = 82;
+  ctx.save(); ctx.globalAlpha = a;
+  ctx.fillStyle = 'rgba(0,0,0,.35)'; rrect(x + 3, y + 4, w, h, 9); ctx.fill();
+  ctx.fillStyle = 'rgba(10,16,13,.93)'; rrect(x, y, w, h, 9); ctx.fill();
+  ctx.fillStyle = tm.c1; rrect(x, y, bw, h, 9); ctx.fill(); ctx.fillRect(x + bw - 12, y, 12, h);
+  ctx.fillStyle = tm.c2; ctx.fillRect(x + bw, y, 4, h);
+  ctx.fillStyle = '#ffd54a'; ctx.fillRect(x + bw + 4, y + h - 3, w - bw - 10, 3);
+  const onC1 = lum(tm.c1) > 0.6 ? '#111' : (Math.abs(lum(tm.c2) - lum(tm.c1)) > 0.25 ? tm.c2 : '#fff');
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = onC1;
+  ctx.font = '900 ' + (L.kind === 'card' ? 30 : 22) + 'px system-ui';
+  ctx.fillText(L.kind === 'card' ? '#' + L.num : tabbr(L.team), x + bw/2, y + h/2 + 1, bw - 10);
+  ctx.textAlign = 'left'; const tx = x + bw + 18, tw = w - bw - 30;
+  ctx.fillStyle = '#ffd54a'; ctx.font = 'bold 12px system-ui'; ctx.fillText(L.title, tx, y + 15, tw);
+  ctx.fillStyle = '#fff'; ctx.font = '900 ' + (L.line ? 22 : 24) + 'px system-ui'; ctx.fillText(L.main, tx, y + (L.line ? 36 : 39), tw);
+  if (L.line){ ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.font = 'bold 15px system-ui'; ctx.fillText(L.line, tx, y + 57, tw); }
+  ctx.restore();
+}
+// ================================================================== clock: 40-second play clock, delay of game, late-half rules
+// the "final two minutes" rules use the real 2:00 with long quarters; with short quarters the window scales down
+const lateW = () => G.qlen >= 480 ? 120 : Math.max(20, Math.round(G.qlen*2/15));
+const lateHalf = () => (G.quarter === 2 || G.quarter === 4) && !G.ot && G.clock <= lateW();
+function startPlayClock(sec){ G.pc = sec || 40; G.pcOn = true; }
+function updatePlayClock(dt){
+  if (!G.pcOn || G.paused || G.replay || G.demo) return;
+  const preSnap = G.mode === 'play' && P && (P.phase === 'walk' || P.phase === 'presnap') && !P.isKick;
+  const calling = G.mode === 'call' && UI.mode === 'play' && HUMAN === G.poss && (G.tryTeam === null || G.tryTeam === undefined);
+  if (G.mode === 'play' && P && (P.phase === 'live' || P.phase === 'kick')){ G.pcOn = false; return; }
+  if (!preSnap && !calling) return;
+  G.pc -= dt;
+  if (G.pc <= 0){
+    if (HUMAN === G.poss) delayOfGame(); else G.pc = 0.5;     // the CPU offense always gets the snap off
+  }
+}
+function delayOfGame(){
+  const off = G.poss, yds = Math.min(5, G.los/2), half = yds < 5;
+  G.los -= yds; G.toGo += yds; if (G.los + G.toGo > 100) G.toGo = 100 - G.los;
+  flash('DELAY OF GAME', tname(off) + ' · ' + (half ? 'half the distance' : '5 yards'), 2.2);
+  say('Delay of game, offense. ' + (half ? 'Half the distance to the goal.' : 'Five-yard penalty.') + ' Repeat ' + ORD[G.down] + ' down.', 2, 2);
+  whistle(); const R = refOf('R'); if (R) refSignal(R, 'delay', 2.6, true);
+  if (G.drive && G.drive.team === off) G.drive.plays = Math.max(0, G.drive.plays - 1);
+  G.pc = 25;
+  if (G.mode === 'call'){ if (UI.mode === 'play') $('pcSub').textContent = pcSubText(); return; }
+  if (P && (P.phase === 'walk' || P.phase === 'presnap')){            // re-spot the called play five yards back
+    const op = P.op, dp = P.dp, fl = P.flip;
+    if (op.type === 'punt') setupPunt(); else if (op.type === 'fg') setupFG(); else setupPlay(op, dp, fl);
+  }
+}
+// the two-minute timeout: the clock stops when it reaches the mark between plays, or right after a play that runs through it
+function twoMinuteCheck(before, start){
+  if (!(G.quarter === 2 || G.quarter === 4) || G.ot) return false;
+  G.twoMin = G.twoMin || {};
+  const W = lateW(); if (G.twoMin[G.quarter]) return false;
+  if (start !== undefined && start > W && before <= W) G.clock = before;      // ran through the mark during the play: stop right after it
+  else if (before > W && G.clock <= W) G.clock = W;                          // reached the mark between plays
+  else return false;
+  G.twoMin[G.quarter] = true;
+  G.lastRunoff = 0; G.pcNext = 25;
+  const scaled = W !== 120;
+  flash('TWO-MINUTE TIMEOUT', scaled ? clockText() + ' left · scaled for ' + (G.qlen/60) + '-minute quarters' : (G.quarter === 2 ? 'End of the first half' : 'Fourth quarter'), 2.4);
+  say('That brings us to the two-minute timeout. ' + scoreLine(), 0, 2);
+  const diff = G.score[G.poss] - G.score[1 - G.poss];
+  say(G.quarter === 2 ? pick(['A chance for ' + tname(G.poss) + ' to steal some points before the half.', 'Clock management matters now.']) :
+      diff < 0 ? tname(G.poss) + ' needs a score here. Every second counts.' : diff > 0 ? 'Now ' + tname(G.poss) + ' wants to run this clock out.' : 'All square. This is where games are won.', 1, 1);
+  return true;
+}
+
 // ================================================================== actions
 function doJuke(p, sign){
   if (p.jukeCD > 0 || p.stunT > 0 || p.wrapped) return;
@@ -1379,9 +1520,14 @@ function throwTo(r, lx, ly){
   const err = (0.02*d + (press < 2 ? 1.1 : press < 3.5 ? 0.4 : 0) + Math.hypot(qb.vx, qb.vy)*0.06)*clamp(1.6 - qb.r.thr*0.009, 0.6, 1.4);
   const ang = Math.random()*Math.PI*2, e = err*Math.random();
   const to = {x: pt.x + Math.cos(ang)*e, y: clamp(pt.y + Math.sin(ang)*e, -1, FW+1)};
+  { const [cov, cd] = nearestOpp(r);
+    if (HUMAN !== qb.team && cov && cd < 2.2 && Math.random() < 0.3){ const ax = r.x - cov.x, ay = r.y - cov.y, m = Math.hypot(ax, ay) || 1, k = rand(1.2, 2.4); to.x += ax/m*k; to.y = clamp(to.y + ay/m*k, -1, FW + 1); }   // away from the defender
+    else if (Math.random() < 0.07){ const a2 = Math.random()*Math.PI*2, k = rand(1.2, 2.6); to.x += Math.cos(a2)*k; to.y = clamp(to.y + Math.sin(a2)*k, -1, FW + 1); } }        // just off target
+  if ((pt.y < 6 || pt.y > FW - 6) && Math.random() < 0.25){ const sgn = pt.y < FW/2 ? -1 : 1; to.y = sgn < 0 ? -rand(0.2, 0.9) : FW + rand(0.2, 0.9); }   // throw it where only he can catch it
   const dd = Math.hypot(to.x - qb.x, to.y - qb.y), v = 17 + Math.min(7, dd*0.15);
-  P.ball = {state:'air', holder:null, team:qb.team, from:{x:qb.x, y:qb.y}, to, t:0, T:dd/v + 0.08, x:qb.x, y:qb.y, h:1.5, peak:1 + dd*0.1, target:r};
+  P.ball = {state:'air', holder:null, team:qb.team, from:{x:qb.x, y:qb.y}, to, t:0, T:dd/v + 0.08, x:qb.x, y:qb.y, h:1.5, peak:1 + dd*0.1, target:r, err:Math.hypot(to.x - pt.x, to.y - pt.y)};
   P.thrown = true; P.passer = qb;
+  checkTip(P.ball, qb);
 }
 
 // ================================================================== ball, catches, tackles
@@ -1407,6 +1553,8 @@ function updateBall(dt){
   if (b.state === 'held'){ b.x = b.holder.x; b.y = b.holder.y; b.h = 0; return; }
   if (b.state === 'air'){
     b.t += dt;
+    if (b.tipper && b.t >= b.tipAt){ tipBall(); return; }
+    if (!b.tipped && !b.diveChecked && b.T - b.t < 0.32) checkDive(b);
     const s = clamp(b.t/b.T, 0, 1);
     b.x = b.from.x + (b.to.x - b.from.x)*s; b.y = b.from.y + (b.to.y - b.from.y)*s;
     b.h = 1.5*(1-s) + 4*b.peak*s*(1-s);
@@ -1421,17 +1569,29 @@ function resolveCatch(){
     const d = Math.hypot(p.x - to.x, p.y - to.y);
     if (p.team === b.team){ if (d < dO){ dO = d; bo = p; } } else if (d < dD){ dD = d; bd = p; }
   }
-  if (to.y < 0 || to.y > FW){ incomplete('Out of bounds'); return; }
+  const outBy = to.y < 0 ? -to.y : to.y > FW ? to.y - FW : 0;
+  if (outBy > 0){                                          // a ball just past the sideline: one foot down is a catch in college
+    if (outBy < 1.0 && bo && dO <= 1.8 && bo.y > -0.3 && bo.y < FW + 0.3 && Math.random() < 0.5 + (bo.r.hnd - 70)*0.01 - (dD < 1.5 ? 0.25 : 0)){
+      caught(bo); bo.y = clamp(bo.y, 0.2, FW - 0.2); bo.x = to.x; bo.toeT = 1.0; P.toeTap = true;
+      flash('TOE TAP!', bo.name + ' gets a foot down', 1.5);
+      endPlay(ydOf(bo.team, bo.x) >= 100 ? 'td' : 'oob'); return;
+    }
+    incomplete('Out of bounds'); return;
+  }
   const incPI = why => { if (bd && bo && dD < 1.3 && dO < 2.4 && canPen() && Math.random() < 0.12) callFoul('dpi', bd, ['B','H','L']); endPlay('inc', why); };
   const humanDef = HUMAN >= 0 && bd && bd.team === HUMAN;
   if (bd && dD < 1.1 && dD < dO){
-    if (Math.random() < (humanDef ? 0.26 : 0.12) + (bd.r.hnd - 60)*0.0025) intercept(bd); else incPI('Broken up!');
+    if (Math.random() < (humanDef ? 0.26 : 0.12) + (b.tipped ? 0.3 : 0) + (bd.r.hnd - 60)*0.0025) intercept(bd); else incPI('Broken up!');
   } else if (bo && dO <= 1.6){
     let pc = ((HUMAN >= 0 && b.team === HUMAN) ? D.humanCatch : D.cpuCatch) - W().catch;
     pc += (bo.r.hnd - 70)*0.006;
     if (dD < 1.3) pc -= 0.32; else if (dD < 2.4) pc -= 0.14;
     pc -= Math.max(0, dO - 0.9)*0.25;
-    if (Math.random() < pc) caught(bo);
+    if (bo.divingCatch) pc -= 0.1;
+    if (Math.random() < pc){
+      caught(bo);
+      if (bo.divingCatch){ P.divingCatch = true; flash('DIVING CATCH!', bo.name, 1.4); endPlay(ydOf(bo.team, bo.x) >= 100 ? 'td' : 'tackle'); }   // down where he lands (college rule)
+    }
     else if (bd && dD < 1.6 && Math.random() < 0.05) intercept(bd);
     else incPI(dD < 2.4 ? 'Knocked away' : 'Dropped');
   } else if (bd && dD <= 1.3 && Math.random() < 0.07) intercept(bd);
@@ -1546,6 +1706,7 @@ function timers(p, dt){
   if (p.stiffT > 0) p.stiffT -= dt;
   if (p.spinT > 0) p.spinT -= dt;
   if (p.stumbleT > 0) p.stumbleT -= dt;
+  if (p.toeT > 0) p.toeT -= dt;
 }
 
 // ================================================================== play loop & rules
@@ -1556,7 +1717,7 @@ function updatePlay(dt){
     P.pre -= dt;
     if (!P.preChecked && P.pre < 0.35){ P.preChecked = true; preSnapFoul(); if (P.phase !== 'presnap') return; }
     if (HUMAN >= 0 && P.human && P.human.team !== P.off && hit('A', 'KeyQ')) switchHuman();
-    if (P.pre <= 0) P.phase = 'live';
+    if (P.pre <= 0){ P.phase = 'live'; P.clock0 = G.clock; G.pcOn = false; }
     return;
   }
   if (P.phase === 'kick'){ if (HUMAN >= 0 && P.human && !(P.kick.meter && P.kick.meter.stage < 2) && hit('A','KeyQ') && P.human !== P.ret) switchHuman(); updateKick(dt); return; }
@@ -1647,7 +1808,7 @@ function resolvePlay(){
     afterPlay(); return;
   } else if (r.kind === 'fg'){
     const k = P.kick;
-    if (k.good){ score(off, 3); G.pendingKO = {team:off, from:35}; }
+    if (k.good){ score(off, 3); G.pendingKO = {team:off, from:35}; driveScored(off, G.los); }
     else { G.poss = def; G.los = Math.max(20, 100 - (G.los - 7)); first(); G.ballY = FW/2; }
     runoff = 4;
   } else if (r.kind === 'inc'){ nextDown(); }
@@ -1655,6 +1816,7 @@ function resolvePlay(){
     const team = r.team, yd = ydOf(team, r.x);
     if (r.kind === 'td'){
       score(team, 6);
+      if (team === off && !P.turnover && !P.isKick) driveScored(team, 100);
       if (!G.ot) G.pendingPAT = team;
     } else if (yd <= 0){
       if (team === off && !P.turnover){ score(def, 2); flash('SAFETY!', tname(def) + ' +2', 1.8); say('Tackled in the end zone! That is a safety!', 0, 2); fans(def, 0.85); G.pendingKO = {team:off, from:20}; }
@@ -1665,15 +1827,20 @@ function resolvePlay(){
     } else {
       const gain = yd - G.los;
       G.los = clamp(yd, 1, 99); G.toGo -= gain; G.ballY = clamp(r.y, HASH_L, HASH_R);
-      if (G.toGo <= 0){ first(); if (G.msgT <= 0) flash('First down!', '', 1.1); } else nextDown();
-      if (r.kind === 'tackle') runoff = P.op.type === 'kneel' ? 40 : 22;
+      const madeFirst = G.toGo <= 0, late = lateHalf();
+      if (madeFirst){ first(); if (G.msgT <= 0) flash('First down!', late ? 'The clock stops' : '', 1.1); } else nextDown();
+      if (r.kind === 'tackle') runoff = P.op.type === 'kneel' ? 40 : (madeFirst && late) ? 0 : 22;       // college: the clock stops on first downs late in each half
+      if (madeFirst && late && r.kind === 'tackle' && Math.random() < 0.5) say('The clock stops for the first down.', 1);
     }
   }
   const before = G.clock; G.clock = Math.max(0, G.clock - runoff); G.lastRunoff = before - G.clock;
+  twoMinuteCheck(before, P.clock0);
   try { annSituation(); crowdSituation(); } catch(e){}
+  try { maybeCard(); } catch(e){}
   afterPlay();
 }
 function afterPlay(){
+  startPlayClock(G.pcNext || 40); G.pcNext = null;
   if (G.otOver){ gameOver(); return; }
   if (G.clock <= 0 && !endQuarter()) return;
   nextCall();
@@ -1692,7 +1859,7 @@ function endQuarter(){
 }
 function setupPAT(t){
   G.poss = t; G.los = 97; G.ballY = FW/2; G.down = 1; G.toGo = 3;
-  setupFG(); P.kick.pat = true; G.mode = 'play';
+  G.patNow = true; setupFG(); G.patNow = false; P.kick.pat = true; G.mode = 'play';
 }
 function kickPAT(t){
   const kp = TM(t).roster.K.kpw;
@@ -1721,7 +1888,7 @@ function cpuTimeouts(){
 function useTimeout(t){
   if (G.tos[t] <= 0) return false;
   if (G.lastRunoff <= 0){ flash('Clock is already stopped', '', 1.2); return false; }
-  say('Timeout, ' + tname(t) + '.', 0); G.tos[t]--; G.clock = Math.min(G.qlen, G.clock + G.lastRunoff); G.lastRunoff = 0;
+  say('Timeout, ' + tname(t) + '.', 0); G.tos[t]--; if (G.pcOn) G.pc = 25; G.clock = Math.min(G.qlen, G.clock + G.lastRunoff); G.lastRunoff = 0;
   flash('Timeout', tname(t) + ' · ' + G.tos[t] + ' left', 1.4);
   return true;
 }
@@ -1940,6 +2107,7 @@ function refAnnounce(pen, accepted){
 function applyPenalty(pen){
   const d = PEN[pen.kind], off = P.off, onOff = pen.team === off, y = penYards(pen);
   refAnnounce(pen, true);
+  if (G.drive && G.drive.team === off) G.drive.plays = Math.max(0, G.drive.plays - 1);      // a play wiped out by a penalty does not count
   const R = refOf('R'); if (R){ R.mark = null; refSignal(R, d.sig, 3, true); }
   flash(d.name.toUpperCase(), (onOff ? 'Offense' : 'Defense') + ' · ' + tname(pen.team) + ' #' + pen.num + ' · ' + (y.half ? 'half the distance' : y.yds + ' yards'), 2.2);
   if (onOff){ G.los -= y.yds; G.toGo += y.yds; }
@@ -1952,6 +2120,7 @@ function applyPenalty(pen){
   else if (Math.random() < 0.5) say(pick(onOff ? ['That is a drive killer.', 'You cannot do that. Costly mistake.', 'The offense shoots itself in the foot.'] : ['Big break for the offense.', 'The defense gives them a gift there.', 'That is a mistake you cannot make.']), 1, 1);
   try { fans(1 - pen.team, 0.45); } catch(e){}
   const before = G.clock; G.clock = Math.max(0, G.clock - (d.pre ? 0 : 5)); G.lastRunoff = d.pre ? 0 : before - G.clock;
+  twoMinuteCheck(before, P.clock0); G.pcNext = G.pcNext || 25;
   try { annSituation(); crowdSituation(); } catch(e){}
   afterPlay();
 }
@@ -2098,7 +2267,7 @@ function clap(){                                   // the huddle breaks
 // ================================================================== game flow
 function resetGame(){
   G.score = [0,0]; G.quarter = 1; G.half = 1; G.clock = G.qlen; G.ot = false; G.otOver = false;
-  G.stats = [{}, {}]; G.tos = [3,3]; G.lastRunoff = 0; G.tryTeam = null; G.pendingPAT = null; G.refs = null; G.refP = null; G.flags = []; G.crew = null;
+  G.stats = [{}, {}]; G.tos = [3,3]; G.lastRunoff = 0; G.tryTeam = null; G.pendingPAT = null; G.refs = null; G.refP = null; G.flags = []; G.crew = null; G.drive = null; G.lower = null; G.twoMin = {}; G.pcOn = false; G.cardCD = 0;
   G.firstRecv = Math.random() < 0.5 ? 0 : 1; G.los = 25; G.poss = G.firstRecv; first(); G.ballY = FW/2;
   G.pendingKO = {team:1-G.firstRecv, from:35};
   flash(tname(G.firstRecv) + ' receive', '', 2.0);
@@ -3175,6 +3344,14 @@ function drawTV(top, bottom, H){
     const lx = losX(G.poss, G.los), fd = losX(G.poss, Math.min(100, G.los + G.toGo));
     ctx.strokeStyle = 'rgba(70,150,255,.95)'; line(lx, 0, lx, FW);
     if (G.los + G.toGo < 99.5){ ctx.strokeStyle = 'rgba(255,221,0,.95)'; line(fd, 0, fd, FW); }
+    // down and distance painted on the turf just past the line of scrimmage, the way the broadcasts do it
+    if (P && G.mode === 'play' && (P.phase === 'walk' || P.phase === 'presnap') && !P.isKick && (G.tryTeam === null || G.tryTeam === undefined)){
+      const d = dirOf(G.poss), gx = lx + d*Math.min(5.5, Math.max(4.6, G.toGo*0.5)), gy = clamp(G.ballY - 11, 5, FW - 5), hw = 4.4, hh = 1.6;
+      quad(gx - hw, gx + hw, gy - hh, gy + hh, 'rgba(8,12,10,.58)');
+      ctx.strokeStyle = 'rgba(255,213,74,.95)'; ctx.lineWidth = Math.max(1.5, sN*0.07);
+      line(gx - hw, gy - hh, gx + hw, gy - hh); line(gx + hw, gy - hh, gx + hw, gy + hh); line(gx + hw, gy + hh, gx - hw, gy + hh); line(gx - hw, gy + hh, gx - hw, gy - hh);
+      paintFlat(downText().toUpperCase(), gx, gy, 1, 1.75, "#ffffff", "900", hw*1.85);
+    }
   }
 
   // end-zone stands: a wall behind each end line with rows of fans stepping up and back
@@ -3313,6 +3490,7 @@ function refArms(o, u, run, ph, amp){
     case 'offside': return sg => [sg*26*u, -70*u, sg*13*u, -54*u];
     case 'dpi': return sg => [sg*20*u, -84*u, sg*16*u, -96*u + Math.sin(t*8)*3*u];
     case 'rough': { const k = Math.sin(t*7); return sg => sg > 0 ? [sg*20*u, -96*u, sg*(16 + k*10)*u, -112*u] : hang(sg); }
+    case 'delay': return sg => [sg*17*u, -70*u, -sg*9*u, -73*u];
     case 'flag': return sg => sg > 0 ? [sg*20*u, -100*u, sg*24*u, -114*u] : hang(sg);
   }
   return hang;
@@ -3566,7 +3744,7 @@ function drawPlayerTV(p, x, y, s){
     if (p.stam < 0.99){ ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(x - 25*u, y - 118*u, 50*u, 5); ctx.fillStyle = '#ffeb3b'; ctx.fillRect(x - 25*u, y - 118*u, 50*u*p.stam, 5); } }
   // which way is he facing on screen? (+y in field space points at the camera)
   { const sn = Math.sin(p.face || 0);
-    if (dive || down || celeb || p.wrapped || p.stiffT > 0) p.fv = 's';
+    if (dive || down || celeb || p.wrapped || p.stiffT > 0 || p.toeT > 0) p.fv = 's';
     else if (Math.abs(sn) > 0.72) p.fv = sn > 0 ? 'f' : 'b';
     else if (Math.abs(sn) < 0.5 || !p.fv) p.fv = 's'; }
   if (p.fv === 'f' || p.fv === 'b'){ drawPlayerFB(p, x, y, s, u, t, p.fv === 'f', pants, helmet, mask, carrying, spd, cheerB); return; }
@@ -3575,6 +3753,7 @@ function drawPlayerTV(p, x, y, s){
   if (dive){ ctx.rotate(fd*1.25); ctx.translate(0, 8*u); }
   else if (down){ const e = fall > 0 ? fall*fall*(3 - 2*fall) : 1; ctx.rotate((p.fallBack ? -1 : 1)*fd*1.5*e); ctx.translate(0, 10*u*e); }
   else if (p.wrapped) ctx.rotate(fd*0.32);
+  else if (p.toeT > 0) ctx.rotate(-fd*0.3);
   else if (p.stumbleT > 0) ctx.rotate(fd*(0.38 + Math.sin(G.time*22)*0.08));
   else if (spd > 3) ctx.rotate(fd*0.12);
   ctx.scale(fd, 1); ctx.lineCap = 'round';
@@ -3857,6 +4036,7 @@ function drawScene(){
   vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,.35)');
   ctx.fillStyle = vg; ctx.fillRect(0, top, VW, H);
 
+  drawLower(top, H);
   drawHUD(top);
   if (P && P.phase === 'kick' && P.kick && P.kick.meter && P.kick.meter.stage < 2){
     const m = P.kick.meter, w = Math.min(420, VW*0.6), x = VW/2 - w/2, y = VH - 120;
@@ -4011,6 +4191,11 @@ function drawHUD(top){
   ctx.fillStyle = 'rgba(0,0,0,.45)'; rrect(mx - midW/2 + 8, 6, midW - 16, 24, 6); ctx.fill();
   ctx.fillStyle = '#fff'; ctx.font = 'bold 17px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillText((G.quarter > 4 ? 'OT' : ['1ST','2ND','3RD','4TH'][G.quarter-1]) + '    ' + clockText() + (G.weather && G.weather !== 'clear' ? '   ' + {night:'☾', rain:'☂', snow:'❄'}[G.weather] : ''), mx, 18);
+  if (G.pcOn && !G.demo && (G.mode === 'call' || (P && (P.phase === 'walk' || P.phase === 'presnap')))){
+    const v = Math.max(0, Math.ceil(G.pc)), hot = v <= 10, bx = mx + midW/2 - 8 - 46;
+    ctx.fillStyle = hot ? (v <= 5 && Math.floor(G.time*4) % 2 ? '#7a1208' : '#c0281a') : 'rgba(255,255,255,.14)'; rrect(bx, 8, 40, 20, 5); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.font = '900 14px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(':' + String(v).padStart(2, '0'), bx + 20, 18.5);
+  }
   const dt = P && P.isKick && P.kick && P.kick.pat ? 'EXTRA POINT' : P && P.isKick && P.kick && P.kick.type === 'ko' ? 'KICKOFF' : (G.tryTeam !== null && G.tryTeam !== undefined) ? 'TWO-POINT TRY' : downText() + '  ·  ' + ballOnText();
   ctx.font = 'bold 13px system-ui';
   const w = Math.min(midW - 16, ctx.measureText ? (ctx.measureText(dt).width || 160) + 24 : 200);
@@ -4041,6 +4226,7 @@ function step(dt){
   handleGlobal();
   if (!G.paused && G.mode === 'play'){ const n = dt > 0.025 ? 2 : 1, p0 = P; for (let i = 0; i < n; i++){ if (G.mode !== 'play' || (i && P === p0 && P.phase === 'over')) break; updatePlay(dt/n); } if (!G.demo) recordFrame(dt); }
   if (!G.paused && P && G.mode === 'call') idleUpdate(dt);
+  updateLower(dt); updatePlayClock(dt);
   if (!G.paused && P && G.tm && G.tm[0]){ try { updateRefs(dt); updateFlags(dt); updateCrew(dt); } catch(e){ if (window.__NO_LOOP__) throw e; } }
   if (G.msgT > 0) G.msgT -= dt;
   G.time = (G.time || 0) + dt;
