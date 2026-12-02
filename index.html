@@ -563,9 +563,9 @@ const REAL_ROSTERS = {
 const HELMETS = {'Missouri':'#111111','Texas':'#ffffff','Ohio State':'#a7b1b7','Notre Dame':'#c99700','LSU':'#fdd023','Penn State':'#ffffff',
   'Tennessee':'#ffffff','Texas A&M':'#ffffff','Iowa':'#111111','Wisconsin':'#ffffff','Nebraska':'#ffffff','Purdue':'#cfb991','Florida State':'#ceb888',
   'Miami':'#ffffff','Clemson':'#ffffff','Navy':'#c5b783','Army':'#d4bf91','Colorado':'#111111','Cincinnati':'#111111','Kansas State':'#a3a3a3','Vanderbilt':'#111111'};
-// College Football Playoff committee rankings, Nov. 24, 2026 (fourth ranking of the season)
-const CFP_RANK = ['Georgia','Utah','Texas','Notre Dame','Tennessee','Alabama','Miami','Wake Forest','UCLA','BYU','Texas Tech','Oregon','Iowa','Indiana','USC',
-  'Arizona','Oklahoma','Houston','Louisville','Florida','Ohio State','Ole Miss','Missouri','Washington','Nebraska'];
+// College Football Playoff committee rankings, Dec. 1, 2026 (fifth ranking of the season)
+const CFP_RANK = ['Georgia','Utah','Texas','Notre Dame','Tennessee','Miami','Wake Forest','BYU','Texas Tech','Iowa','Indiana','USC','Alabama','UCLA',
+  'Oklahoma','Arizona','Oregon','Houston','Florida','Ohio State','Ole Miss','Washington','Auburn','Kentucky','Wisconsin'];
 const rankLevel = r => Math.round(90 - (r - 1)*0.42);
 // No. 1 plays like a 90, No. 25 like an 80; unranked teams top out at 79. Shifts every player's ratings by the change.
 function applyRankings(league){
@@ -607,7 +607,7 @@ function applyUnits(league){
   }
   return league;
 }
-const ROSTER_VER = 15;
+const ROSTER_VER = 16;
 const B12_REAL = ["Arizona", "Arizona State", "Baylor", "BYU", "Cincinnati", "Colorado", "Houston", "Iowa State", "Kansas", "Kansas State", "Oklahoma State", "TCU", "Texas Tech", "UCF", "Utah", "West Virginia"];
 const B10_REAL = ["Illinois", "Indiana", "Iowa", "Maryland", "Michigan", "Michigan State", "Minnesota", "Nebraska", "Northwestern", "Ohio State", "Oregon", "Penn State", "Purdue", "Rutgers", "UCLA", "USC", "Washington", "Wisconsin"];
 const ACC_REAL = ["Boston College", "California", "Clemson", "Duke", "Florida State", "Georgia Tech", "Louisville", "Miami", "NC State", "North Carolina", "Pitt", "SMU", "Stanford", "Syracuse", "Virginia", "Virginia Tech", "Wake Forest"];
@@ -655,6 +655,7 @@ if ((S.rv || 0) < ROSTER_VER){
     if ((S.rv || 0) < 14){ UNIT_ADJ = {Oklahoma:[1, 0, -1, -1]}; applyUnits(S.league); }
     if ((S.rv || 0) < 15){ UNIT_ADJ = {Oklahoma:[0, 0, 1, -1], Missouri:[-1, 1, 0, 0]}; applyUnits(S.league); }
     UNIT_ADJ = keep; }
+  if ((S.rv || 0) < 16) applyRankings(S.league);          // Dec. 1 CFP rankings: re-level by the change in rank
   for (const t of S.league) if (!t.hc) t.hc = HELMETS[t.name] || t.c1;
   const LG = S.league;
   if (S.ex && LG[S.ex.a] && LG[S.ex.a].name === 'Oklahoma' && LG[S.ex.b] && LG[S.ex.b].name === 'Missouri'){ S.ex = {a:S.ex.b, b:S.ex.a, human:S.ex.human >= 0 ? 1 - S.ex.human : -1}; }
@@ -2935,7 +2936,7 @@ function pollHTML(){
     const mv = !s.prevPoll ? '' : prev < 0 ? '<span style="color:#8fd18f">new</span>' : prev > n ? '<span style="color:#8fd18f">▲' + (prev - n) + '</span>' : prev < n ? '<span style="color:#ff8a80">▼' + (n - prev) + '</span>' : '<span class="muted">–</span>';
     return '<tr class="' + (i === s.team ? 'me' : '') + '"><td>' + (n + 1) + '</td><td>' + esc(L()[i].name) + '</td><td class="num">' + r[0] + '-' + r[1] + '</td><td class="num">' + mv + '</td></tr>';
   }).join('');
-  const label = s.week === 0 ? 'Preseason Top 25 <span class="muted">(from the Nov. 24 CFP rankings)</span>' : 'Top 25 <span class="muted">(after week ' + Math.min(s.week, s.sched.length) + ')</span>';
+  const label = s.week === 0 ? 'Preseason Top 25 <span class="muted">(from the Dec. 1 CFP rankings)</span>' : 'Top 25 <span class="muted">(after week ' + Math.min(s.week, s.sched.length) + ')</span>';
   return '<div class="card2" style="margin-top:14px"><b>' + label + '</b><div class="scroll"><table><tr><th>#</th><th>Team</th><th class="num">Record</th><th class="num">Move</th></tr>' + rows + '</table></div></div>';
 }
 function renderSeason(){
