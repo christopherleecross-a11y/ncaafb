@@ -764,6 +764,11 @@ const DOWNW = ['', 'First', 'Second', 'Third', 'Fourth'];
 function annIntro(){
   const h = G.tm[0], a = G.tm[1], rh = gameRank(0), ra = gameRank(1);
   const nm = (t, r) => (r ? 'number ' + r + ' ' : '') + t.name, cap = x => x.charAt(0).toUpperCase() + x.slice(1);
+  if (G.ctx && G.ctx.site === 'Cotton Bowl'){
+    say('Welcome to the Cotton Bowl in Dallas, in the middle of the State Fair of Texas, for the ' + G.ctx.rivalry + '. ' + cap(nm(a, ra)) + ' and ' + nm(h, rh) + ', and the stadium is split right down the 50.', 0, 1);
+    say(pick(['Half crimson, half burnt orange. There is nothing else like it in college football.', 'The Golden Hat is on the line today.']), 1, 1);
+    return;
+  }
   say(pick(['Hello again everybody, and welcome in.', 'Good afternoon everybody.', 'What a day for college football!']) + ' ' + cap(nm(a, ra)) + ' visits ' + nm(h, rh) + (G.weather === 'night' ? ' under the lights tonight.' : G.weather === 'rain' ? ' in a steady rain.' : G.weather === 'snow' ? ', and the snow is coming down.' : '.'), 0, 1);
   const ou = unitOvr(h, 'O') - unitOvr(a, 'D'), od = unitOvr(a, 'O') - unitOvr(h, 'D');
   say(Math.abs(ou) >= Math.abs(od) ? (ou >= 0 ? 'Gus, ' + h.name + ' should be able to move the ball today.' : 'Pete, the ' + a.nick + ' defense is the story of this one. Points will be hard to come by for ' + h.name + '.')
@@ -1467,7 +1472,7 @@ function drawLower(top, H){
   const onC1 = lum(tm.c1) > 0.6 ? '#111' : (Math.abs(lum(tm.c2) - lum(tm.c1)) > 0.25 ? tm.c2 : '#fff');
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = onC1;
   ctx.font = '900 ' + (L.kind === 'card' ? 30 : 22) + 'px system-ui';
-  ctx.fillText(L.kind === 'card' ? '#' + L.num : tabbr(L.team), x + bw/2, y + h/2 + 1, bw - 10);
+  ctx.fillText(L.kind === 'card' ? '#' + L.num : L.kind === 'site' ? '★' : tabbr(L.team), x + bw/2, y + h/2 + 1, bw - 10);
   ctx.textAlign = 'left'; const tx = x + bw + 18, tw = w - bw - 30;
   ctx.fillStyle = '#ffd54a'; ctx.font = 'bold 12px system-ui'; ctx.fillText(L.title, tx, y + 15, tw);
   ctx.fillStyle = '#fff'; ctx.font = '900 ' + (L.line ? 22 : 24) + 'px system-ui'; ctx.fillText(L.main, tx, y + (L.line ? 36 : 39), tw);
@@ -1744,6 +1749,34 @@ function drawHalfHint(){
   ctx.fillStyle = '#fff'; ctx.font = 'bold 13px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText((IN.hasPad ? 'A' : 'Enter') + ' · skip halftime show', VW - 102, VH - 49);
 }
 
+
+// Red River Rivalry midfield: a circle split down the 50 in the two schools' colors
+function drawRedRiverMid(PX, PY, s, paintFlat){
+  const R = 6.2, a = TM(0), b = TM(1), circ = (k, a0, a1) => { ctx.beginPath(); ctx.moveTo(PX(60, FW/2), PY(FW/2));
+    for (let i = 0; i <= 40; i++){ const t = a0 + (a1 - a0)*i/40, x = 60 + Math.cos(t)*R*k, y = FW/2 + Math.sin(t)*R*k; ctx.lineTo(PX(x, y), PY(y)); } ctx.closePath(); };
+  circ(1.08, 0, Math.PI*2); ctx.fillStyle = '#ffffff'; ctx.fill();
+  circ(1, Math.PI/2, Math.PI*1.5); ctx.fillStyle = a.c1; ctx.fill();          // left half: team 0 (their end zone is on the left)
+  circ(1, -Math.PI/2, Math.PI/2); ctx.fillStyle = b.c1; ctx.fill();
+  ctx.strokeStyle = '#ffffff'; ctx.lineWidth = Math.max(1, s(FW/2)*0.12); ctx.beginPath(); ctx.moveTo(PX(60, FW/2 - R), PY(FW/2 - R)); ctx.lineTo(PX(60, FW/2 + R), PY(FW/2 + R)); ctx.stroke();
+  paintFlat('RED RIVER', 60, FW/2 - 1.3, 1, 2.1, '#ffffff', '900', R*1.75);
+  paintFlat('RIVALRY', 60, FW/2 + 1.6, 1, 1.5, '#ffffff', '900', R*1.4);
+}
+// the Texas Star Ferris wheel at Fair Park, peeking over the stands
+function drawTexasStar(top, standTop, night){
+  const R = Math.max(50, (standTop - top)*1.7), cx = VW*0.16 - (cam.x - 60)*1.2, cy = standTop + R*0.62;
+  if (cx < -R - 10 || cx > VW + R + 10) return;
+  ctx.save(); ctx.globalAlpha = night ? 0.95 : 0.8;
+  ctx.strokeStyle = night ? '#4a4f5a' : '#e9edf0'; ctx.lineWidth = Math.max(1, R*0.025);
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI*2); ctx.stroke(); ctx.beginPath(); ctx.arc(cx, cy, R*0.93, 0, Math.PI*2); ctx.stroke();
+  const rot = G.time*0.05, n = 24;
+  for (let i = 0; i < n; i++){ const t = rot + i/n*Math.PI*2; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(t)*R, cy + Math.sin(t)*R); ctx.stroke(); }
+  for (let i = 0; i < n; i++){ const t = rot + i/n*Math.PI*2, gx = cx + Math.cos(t)*R*1.04, gy = cy + Math.sin(t)*R*1.04;
+    ctx.fillStyle = night ? ['#ff5252', '#ffd740', '#40c4ff', '#69f0ae'][i % 4] : ['#d32f2f', '#1976d2', '#fbc02d', '#388e3c'][i % 4]; ctx.fillRect(gx - R*0.035, gy - R*0.03, R*0.07, R*0.07); }
+  if (night){ ctx.fillStyle = 'rgba(255,215,64,.9)'; for (let i = 0; i < 48; i++){ const t = rot + i/48*Math.PI*2; ctx.fillRect(cx + Math.cos(t)*R - 1, cy + Math.sin(t)*R - 1, 2, 2); } }
+  ctx.fillStyle = night ? '#ffd740' : '#fbc02d'; ctx.beginPath();                                  // the star in the hub
+  for (let i = 0; i < 10; i++){ const t = -Math.PI/2 + i*Math.PI/5, rr = i % 2 ? R*0.05 : R*0.12; ctx.lineTo(cx + Math.cos(t)*rr, cy + Math.sin(t)*rr); } ctx.closePath(); ctx.fill();
+  ctx.restore();
+}
 // ================================================================== clock: 40-second play clock, delay of game, late-half rules
 // the "final two minutes" rules use the real 2:00 with long quarters; with short quarters the window scales down
 const lateW = () => G.qlen >= 480 ? 120 : Math.max(20, Math.round(G.qlen*2/15));
@@ -2668,8 +2701,16 @@ function resetGame(){
   G.pendingKO = {team:1-G.firstRecv, from:35};
   flash(tname(G.firstRecv) + ' receive', '', 2.0);
 }
+// Oklahoma and Texas always meet at the Cotton Bowl in Dallas, during the State Fair of Texas: a neutral site with the
+// stadium split at the 50, each school's fans behind its own end zone.
+function siteFor(a, b){
+  const n = [L()[a], L()[b]].map(t => t && t.name).sort().join('|');
+  if (n === 'Oklahoma|Texas') return {neutral:true, split:true, site:'Cotton Bowl', city:'Dallas, Texas', rivalry:'Red River Rivalry'};
+  return null;
+}
 function beginGame(a, b, human, ctx){
   G.uniC = {};
+  ctx = Object.assign({}, ctx || {}, siteFor(a, b) || {});
   ensureAudio(); startCrowd(); setCrowd(true); setEmu('gamepad');
   D = DIFF[S.diff] || DIFF.varsity;
   G.tid = [a, b]; G.tm = [L()[a], L()[b]];
@@ -2678,6 +2719,7 @@ function beginGame(a, b, human, ctx){
   resetGame(); show('title', false); show('over', false); show('pause', false);
   annStop(); ANN.q = []; try { annIntro(); } catch(e){}
   bandStop(); bandPrepare(); setTimeout(() => bandPlay(0, 'full'), 400);
+  if (ctx.site) showLower({kind:'site', team:0, title:(ctx.rivalry || 'NEUTRAL SITE').toUpperCase(), main:ctx.site.toUpperCase() + '  ·  ' + ctx.city.toUpperCase(), delay:2.5, t:6});
   if (human < 0) flash('WATCH MODE', 'The computer is playing both teams · Menu → Quit to pick a team', 4);            // the home band plays as the teams take the field
   nextCall();
 }
@@ -2686,7 +2728,7 @@ function startDemo(){
   G.uniC = {};
   const n = L().length, a = Math.floor(Math.random()*n); let b = Math.floor(Math.random()*(n-1)); if (b >= a) b++;
   G.tid = [a, b]; G.tm = [L()[a], L()[b]];
-  G.demo = true; HUMAN = -1; G.qlen = 90; G.paused = false; G.ctx = {type:'demo'}; G.replay = null; G.weather = pickWeather(); WX.length = 0;
+  G.demo = true; HUMAN = -1; G.qlen = 90; G.paused = false; G.ctx = Object.assign({type:'demo'}, siteFor(a, b) || {}); G.replay = null; G.weather = pickWeather(); WX.length = 0;
   resetGame(); G.msgT = 0; nextCall();
 }
 function toTitle(sec){
@@ -2925,7 +2967,7 @@ function seasonStatusLine(){
 function playSeasonGame(){
   const g = userGame(); if (!g) return;
   const home = g.h, away = g.a, human = home === S.season.team ? 0 : 1;
-  const s = S.season, neutral = !!(s && (s.week >= s.sched.length));     // bowls, playoff and title games are at neutral sites
+  const s = S.season, neutral = !!(s && (s.week >= s.sched.length)) || !!siteFor(home, away);     // bowls, playoff and title games are at neutral sites
   beginGame(home, away, human, {type:'season', home, neutral});
 }
 function simSeasonGame(){ const g = userGame(); if (g && !g.s) g.s = simGame(g.h, g.a); finishWeek(); renderSeason(); }
@@ -3648,7 +3690,8 @@ function groan(amt){
     const g = AC.createGain(); g.gain.value = 2.0*amt + 0.2; src.connect(g); g.connect(CR.master); src.start(t); } catch(e){}
 }
 // good for the home team -> roar; good for the visitors -> groan (with a few away fans cheering)
-function fans(team, amt){ if (team === 0){ roar(amt); swell(amt*0.15); } else { groan(Math.min(1, amt*0.9)); if (amt >= 0.5) setTimeout(() => roar(amt*0.25, 1.6), 150); } }
+function fans(team, amt){ if (G.ctx && G.ctx.split){ roar(amt*0.8); swell(amt*0.12); if (amt >= 0.5) setTimeout(() => groan(amt*0.35), 120); return; }
+  if (team === 0){ roar(amt); swell(amt*0.15); } else { groan(Math.min(1, amt*0.9)); if (amt >= 0.5) setTimeout(() => roar(amt*0.25, 1.6), 150); } }
 function crowdPlay(){
   const r = P.result; if (!r || G.demo) return;
   const off = P.off, def = P.def;
@@ -3817,16 +3860,19 @@ function drawTV(top, bottom, H){
   ctx.fillStyle = sky; ctx.fillRect(0, top, VW, farY - top);
   // crowd: a tiered bowl with fans (heads + shirts), aisles and an upper-deck fascia
   const pal = [home.c1, home.c1, home.c2, shade(home.c1, 0.25), home.c1, away.c1, away.c2, '#e8e8e8', '#4a5560', home.c1, shade(home.c1, -0.2)];
+  const split = !!(G.ctx && G.ctx.split), fanPal = t => { const m = TM(t); return [m.c1, m.c1, m.c2, shade(m.c1, 0.25), m.c1, m.c1, '#e8e8e8', '#4a5560', shade(m.c1, -0.2), m.c2]; };
+  const palL = split ? fanPal(0) : pal, palR = split ? fanPal(1) : pal;        // at the Cotton Bowl team 0's fans fill the left half
   const SKINS = ['#f1c9a5', '#d9a47c', '#b07850', '#7a4d32', '#e8b98f', '#5c3a26'];
   const standTop = top + (farY - top)*0.30, rows = G.lowFx ? 6 : 11, sw = s(-3), bowlBot = farY - 14;
+  if (G.ctx && G.ctx.split && G.ctx.site === 'Cotton Bowl') drawTexasStar(top, standTop, night);
   { const g = ctx.createLinearGradient(0, standTop, 0, bowlBot);
     g.addColorStop(0, night ? '#151a21' : '#3c444c'); g.addColorStop(1, night ? '#262c34' : '#59626a');
     ctx.fillStyle = g; ctx.fillRect(0, standTop, VW, bowlBot - standTop);
     // shade from the upper deck over the top rows (day games)
     if (!night){ const sg = ctx.createLinearGradient(0, standTop, 0, standTop + (bowlBot - standTop)*0.45); sg.addColorStop(0, 'rgba(0,0,0,.35)'); sg.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = sg; ctx.fillRect(0, standTop, VW, (bowlBot - standTop)*0.45); }
     // fascia of the upper deck
-    ctx.fillStyle = shade(home.c1, -0.4); ctx.fillRect(0, standTop - 9, VW, 9);
-    ctx.fillStyle = home.c2; ctx.fillRect(0, standTop - 3, VW, 2);
+    ctx.fillStyle = split ? '#2c3136' : shade(home.c1, -0.4); ctx.fillRect(0, standTop - 9, VW, 9);
+    ctx.fillStyle = split ? '#d8d8d8' : home.c2; ctx.fillRect(0, standTop - 3, VW, 2);
     ctx.fillStyle = 'rgba(255,255,255,.08)'; ctx.fillRect(0, standTop - 9, VW, 2); }
   const rh = (bowlBot - standTop)/rows;
   const fanRow = (g, r, ox, baseY, cw, jumping) => {     // draws one row of fans; x origin ox is world x = 0
@@ -3836,17 +3882,18 @@ function drawTV(top, bottom, H){
       const ii = i + 600; if (ii % 24 === 0 || ii % 24 === 1) continue;                          // aisle
       const seed = CROWD[(ii*7 + r*131) % CROWD.length]; if (seed < 0.06) continue;
       const x = ox + i*step*cw + (seed - 0.5)*sz*0.4;
-      const jump = jumping && seed > 0.4 ? -Math.abs(Math.sin(G.time*13 + seed*20))*sz*0.9 : 0, by = baseY - 2 + jump;
-      g.fillStyle = pal[Math.floor(seed*pal.length*7) % pal.length];
+      const side = i*step < 60 ? 0 : 1, pl = side ? palR : palL;
+      const jump = jumping && seed > 0.4 && (!split || side === G.partyTeam) ? -Math.abs(Math.sin(G.time*13 + seed*20))*sz*0.9 : 0, by = baseY - 2 + jump;
+      g.fillStyle = pl[Math.floor(seed*pl.length*7) % pl.length];
       g.fillRect(x - sz*0.5, by - sz*1.05, sz, sz*1.05);                                          // shirt
       g.fillStyle = SKINS[Math.floor(seed*97) % SKINS.length];
       g.fillRect(x - sz*0.28, by - sz*1.6, sz*0.56, sz*0.56);                                     // head
-      if (seed > 0.86){ g.fillStyle = pal[Math.floor(seed*53) % pal.length]; g.fillRect(x - sz*0.32, by - sz*1.72, sz*0.64, sz*0.2); } // cap
+      if (seed > 0.86){ g.fillStyle = pl[Math.floor(seed*53) % pl.length]; g.fillRect(x - sz*0.32, by - sz*1.72, sz*0.64, sz*0.2); } // cap
       if (jump < -1 || seed > 0.93){ g.fillStyle = SKINS[Math.floor(seed*97) % SKINS.length]; g.fillRect(x - sz*0.7, by - sz*2.1, sz*0.18, sz*0.9); g.fillRect(x + sz*0.52, by - sz*2.1, sz*0.18, sz*0.9); } // arms up
     }
   };
   // the crowd is painted once into an off-screen strip per row, then slid with the camera
-  const CH = Math.ceil(Math.max(rh, sw*0.52*2.3)) + 3, ckey = [home.c1, home.c2, away.c1, away.c2, sw.toFixed(2), rows, CH].join('|');
+  const CH = Math.ceil(Math.max(rh, sw*0.52*2.3)) + 3, ckey = [split, home.c1, home.c2, away.c1, away.c2, sw.toFixed(2), rows, CH].join('|');
   if (G.crowdKey !== ckey){
     G.crowdKey = ckey; G.crowdCv = null;
     try { const c = document.createElement('canvas'); c.width = Math.ceil(212*sw); c.height = CH*rows; const g = c.getContext && c.getContext('2d');
@@ -3922,7 +3969,7 @@ function drawTV(top, bottom, H){
     quad(-6, 126, -1.8, FW + 6, lg);
   }
   ctx.font = 'bold ' + Math.max(9, 0.8*s(-1)) + 'px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillStyle = 'rgba(255,255,255,.8)'; ctx.fillText(home.name.toUpperCase(), PX(60, -0.95), PY(-0.95));
+  ctx.fillStyle = 'rgba(255,255,255,.8)'; ctx.fillText(split ? 'COTTON BOWL  ·  DALLAS' : home.name.toUpperCase(), PX(60, -0.95), PY(-0.95));
   // paint text flat on the turf: d = +1 reads toward the camera (near side), -1 is upside down (far side)
   const paintFlat = (txt, wx, wy, d, size, fill, weight, maxW) => {
     const SC = 10, ox = PX(wx, wy), oy = PY(wy);
@@ -3934,7 +3981,7 @@ function drawTV(top, bottom, H){
     ctx.restore();
   };
   // midfield circle traced point by point so it sits on the ground in perspective
-  { const st = teamStyle(home), R = 5.4;
+  if (split){ drawRedRiverMid(PX, PY, s, paintFlat); } else { const st = teamStyle(home), R = 5.4;
     const shapePts = k => {
       const pts = [];
       if (st.badge === 'circle') for (let i = 0; i < 56; i++){ const a = i/56*Math.PI*2; pts.push([Math.cos(a)*R*k, Math.sin(a)*R*k]); }
@@ -4018,7 +4065,7 @@ function drawTV(top, bottom, H){
         const sc = s(y), x = PX(rx, y), by = PY(y) - lift*sc, z = Math.max(2, sc*0.5);
         if (x < -10 || x > VW + 10) continue;
         const jump = G.party > 0 && seed > 0.4 ? -Math.abs(Math.sin(G.time*13 + seed*20))*z*0.9 : 0;
-        ctx.fillStyle = pal[Math.floor(seed*pal.length*7) % pal.length]; ctx.fillRect(x - z*0.5, by - z*1.05 + jump, z, z*1.05);
+        const pz = side > 0 ? palR : palL; ctx.fillStyle = pz[Math.floor(seed*pz.length*7) % pz.length]; ctx.fillRect(x - z*0.5, by - z*1.05 + jump, z, z*1.05);
         ctx.fillStyle = SKINS[Math.floor(seed*97) % SKINS.length]; ctx.fillRect(x - z*0.28, by - z*1.6 + jump, z*0.56, z*0.56);
       }
     }
