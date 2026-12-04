@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="manifest" href="manifest.json"><meta name="theme-color" content="#0c1a10"><meta name="mobile-web-app-capable" content="yes">
 <title>Gridiron Saturday</title>
 <style>
   html,body{margin:0;height:100%;background:#0b1a0f;overflow:hidden;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#f4f4f4}
@@ -2698,7 +2698,7 @@ function otAfterPlay(){
 // ================================================================== game flow
 function resetGame(){
   G.score = [0,0]; G.quarter = 1; G.half = 1; G.clock = G.qlen; G.ot = false; G.otOver = false; G.otP = 0;
-  G.stats = [{}, {}]; G.tos = [3,3]; G.lastRunoff = 0; G.tryTeam = null; G.pendingPAT = null; G.refs = null; G.refP = null; G.flags = []; G.crew = null; G.drive = null; G.lower = null; G.twoMin = {}; G.pcOn = false; G.cardCD = 0; G.coach = null; G.coachCD = 2; G.coachIntro = false; G.hs = null;
+  G.stats = [{}, {}]; G.tos = [3,3]; G.lastRunoff = 0; G.tryTeam = null; G.pendingPAT = null; G.refs = null; G.refP = null; G.flags = []; G.crew = null; G.drive = null; G.lower = null; G.twoMin = {}; G.pcOn = false; G.cardCD = 0; TOUCH.fullTried = false; G.coach = null; G.coachCD = 2; G.coachIntro = false; G.hs = null;
   G.firstRecv = Math.random() < 0.5 ? 0 : 1; G.los = 25; G.poss = G.firstRecv; first(); G.ballY = FW/2;
   G.pendingKO = {team:1-G.firstRecv, from:35};
   flash(tname(G.firstRecv) + ' receive', '', 2.0);
@@ -3281,26 +3281,27 @@ const TOUCH = {active:false, press:new Set(), held:{}, stick:null, throwTo:null,
 function touchSetup(){
   const lay = document.createElement('div'); lay.id = 'touch';
   lay.innerHTML = '<div id="tStickBase"><div id="tStickKnob"></div></div>' +
-    '<div class="tb tface" data-b="Y" style="right:96px;bottom:176px;background:#c9a400">Y<span></span></div>' +
-    '<div class="tb tface" data-b="X" style="right:176px;bottom:100px;background:#1e63c4">X<span></span></div>' +
-    '<div class="tb tface" data-b="B" style="right:16px;bottom:100px;background:#c62828">B<span></span></div>' +
-    '<div class="tb tface" data-b="A" style="right:96px;bottom:24px;background:#2e7d32">A<span></span></div>' +
-    '<div class="tb tsmall" data-b="RBB" style="right:20px;bottom:196px">TE</div>' +
-    '<div class="tb tsprint" data-b="SPR" style="right:196px;bottom:16px">SPRINT</div>' +
-    '<div class="tb ttop" data-b="START" style="left:12px;top:74px">❚❚</div>' +
-    '<div class="tb ttop" data-b="LB" style="left:66px;top:74px">↺</div>' +
-    '<div class="tb ttop" data-b="BACK" style="left:120px;top:74px">🎥</div>';
+    '<div class="tb tface" data-b="Y" style="right:calc(var(--k) * 96px);bottom:calc(var(--k) * 176px);background:#c9a400">Y<span></span></div>' +
+    '<div class="tb tface" data-b="X" style="right:calc(var(--k) * 176px);bottom:calc(var(--k) * 100px);background:#1e63c4">X<span></span></div>' +
+    '<div class="tb tface" data-b="B" style="right:calc(var(--k) * 16px);bottom:calc(var(--k) * 100px);background:#c62828">B<span></span></div>' +
+    '<div class="tb tface" data-b="A" style="right:calc(var(--k) * 96px);bottom:calc(var(--k) * 24px);background:#2e7d32">A<span></span></div>' +
+    '<div class="tb tsmall" data-b="RBB" style="right:calc(var(--k) * 20px);bottom:calc(var(--k) * 196px)">TE</div>' +
+    '<div class="tb tsprint" data-b="SPR" style="right:calc(var(--k) * 196px);bottom:calc(var(--k) * 16px)">SPRINT</div>' +
+    '<div class="tb ttop" data-b="START" style="left:calc(var(--k) * 12px);top:74px">❚❚</div>' +
+    '<div class="tb ttop" data-b="LB" style="left:calc(var(--k) * 66px);top:74px">↺</div>' +
+    '<div class="tb ttop" data-b="BACK" style="left:calc(var(--k) * 120px);top:74px">🎥</div>' +
+    '<div class="tb ttop" data-b="FULL" style="left:calc(var(--k) * 174px);top:74px">⛶</div>';
   document.body.appendChild(lay);
   const st = document.createElement('style');
-  st.textContent = '#touch{position:fixed;inset:0;z-index:4;display:none;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}' +
+  st.textContent = '#touch{--k:1;position:fixed;inset:0;z-index:4;display:none;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}' +
     '#touch.on{display:block}#game{touch-action:none}' +
     '#tStickBase{position:absolute;width:132px;height:132px;margin:-66px 0 0 -66px;border-radius:50%;background:rgba(255,255,255,.10);border:2px solid rgba(255,255,255,.35);display:none;pointer-events:none}' +
     '#tStickKnob{position:absolute;left:50%;top:50%;width:58px;height:58px;margin:-29px 0 0 -29px;border-radius:50%;background:rgba(255,255,255,.45);border:2px solid rgba(255,255,255,.8)}' +
     '#touch .tb{position:absolute;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff;font:900 24px system-ui;border-radius:50%;opacity:.8;box-shadow:0 3px 10px rgba(0,0,0,.45);border:2px solid rgba(255,255,255,.55)}' +
-    '#touch .tface{width:72px;height:72px}#touch .tface span{font:800 10px system-ui;letter-spacing:.3px;margin-top:-2px;white-space:nowrap}' +
-    '#touch .tsmall{width:54px;height:54px;font-size:14px;background:#455a64}' +
-    '#touch .tsprint{width:auto;height:50px;padding:0 18px;border-radius:25px;font-size:14px;background:#6d4c41}' +
-    '#touch .ttop{width:44px;height:44px;border-radius:10px;font-size:18px;background:rgba(20,28,24,.8)}' +
+    '#touch .tface{width:calc(var(--k) * 72px);height:calc(var(--k) * 72px);font-size:calc(var(--k) * 24px)}#touch .tface span{font:800 10px system-ui;letter-spacing:.3px;margin-top:-2px;white-space:nowrap}' +
+    '#touch .tsmall{width:calc(var(--k) * 54px);height:calc(var(--k) * 54px);font-size:14px;background:#455a64}' +
+    '#touch .tsprint{width:auto;height:calc(var(--k) * 50px);padding:0 calc(var(--k) * 18px);border-radius:25px;font-size:14px;background:#6d4c41}' +
+    '#touch .ttop{width:calc(var(--k) * 44px);height:calc(var(--k) * 44px);border-radius:10px;font-size:18px;background:rgba(20,28,24,.8)}' +
     '#touch .tb.dn{opacity:1;transform:scale(.92);filter:brightness(1.25)}' +
     '#rotateMsg{position:fixed;inset:0;z-index:80;display:none;align-items:center;justify-content:center;text-align:center;background:#0c1a10;color:#fff;font:800 22px system-ui;padding:30px}';
   document.head.appendChild(st);
@@ -3310,7 +3311,9 @@ function touchSetup(){
   lay.addEventListener('pointerdown', e => {
     e.preventDefault(); ensureAudio();
     const b = btnOf(e.target);
+    if (b && b.dataset.b === 'FULL'){ toggleFull(); return; }
     if (b){ const n = b.dataset.b; ptrs[e.pointerId] = {btn:b, n}; TOUCH.held[n] = true; if (n !== 'SPR') TOUCH.press.add(n); b.classList.add('dn'); try { lay.setPointerCapture(e.pointerId); } catch(_){} return; }
+    if (!TOUCH.fullTried){ TOUCH.fullTried = true; goFull(); }
     const left = e.clientX < innerWidth*0.45;
     ptrs[e.pointerId] = {x0:e.clientX, y0:e.clientY, t0:performance.now(), stick:left && !TOUCH.stick, moved:false};
     if (ptrs[e.pointerId].stick){ TOUCH.stick = {id:e.pointerId, x0:e.clientX, y0:e.clientY, dx:0, dy:0};
@@ -3334,14 +3337,27 @@ function touchSetup(){
   };
   lay.addEventListener('pointerup', up); lay.addEventListener('pointercancel', up);
   const first = () => { TOUCH.active = true; touchShow(); };
+  document.addEventListener('click', e => { if (TOUCH.active && e.target.closest && e.target.closest('button,.card')) goFull(); }, true);
   window.addEventListener('touchstart', first, {passive:true});
   window.addEventListener('pointerdown', e => { if (e.pointerType === 'touch') first(); });
   window.addEventListener('resize', touchShow);
+}
+// Full screen: phones hide the browser's address bar and lock to landscape (Android Chrome). iPhones can't do this from
+// a web page, so there the way to get full screen is Share > Add to Home Screen.
+function goFull(){
+  const d = document.documentElement, rq = d.requestFullscreen || d.webkitRequestFullscreen;
+  if (!rq || document.fullscreenElement || document.webkitFullscreenElement) return;
+  try { const r = rq.call(d, {navigationUI:'hide'}); if (r && r.then) r.then(() => { try { screen.orientation.lock('landscape').catch(() => {}); } catch(e){} }).catch(() => {}); } catch(e){}
+}
+function toggleFull(){
+  if (document.fullscreenElement || document.webkitFullscreenElement){ try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch(e){} }
+  else goFull();
 }
 function touchShow(){
   const lay = $('touch'); if (!lay || !lay.classList) return;
   const inGame = !$('title').classList.contains('show');
   lay.classList.toggle('on', TOUCH.active && inGame);
+  const k = Math.max(0.6, Math.min(1, Math.min(innerHeight/820, innerWidth/1180)*1.15)); if (TOUCH.k !== k){ TOUCH.k = k; lay.style.setProperty('--k', k.toFixed(3)); }
   const rot = $('rotateMsg'); if (rot) rot.style.display = TOUCH.active && inGame && innerHeight > innerWidth*1.05 ? 'flex' : 'none';
 }
 // a quick tap (no drag): throw to the receiver under the finger, or skip the halftime show
@@ -4901,7 +4917,7 @@ function drawScene(){
   for (const c of CONF){ ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(c.r); ctx.fillStyle = c.col; ctx.fillRect(-4, -2, 8, 4); ctx.restore(); }
   ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(0, VH - bottom, VW, bottom);
   ctx.fillStyle = '#cfe'; ctx.font = '13px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText(hintText(), VW/2, VH - bottom/2);
+  ctx.fillText(IN.touch ? hintText().replace(/RT sprint/g, 'SPRINT button').replace(/Menu pause/g, '❚❚ pause').replace(/LB replay/g, '↺ replay').replace(/RB bumper TE/g, 'TE button') : hintText(), VW/2, VH - bottom/2);
 }
 function hintText(){
   if (G.demo) return 'Demo game · pick a mode to play';
