@@ -3339,7 +3339,7 @@ function touchSetup(){
   window.addEventListener('resize', touchShow);
 }
 function touchShow(){
-  const lay = $('touch'); if (!lay) return;
+  const lay = $('touch'); if (!lay || !lay.classList) return;
   const inGame = !$('title').classList.contains('show');
   lay.classList.toggle('on', TOUCH.active && inGame);
   const rot = $('rotateMsg'); if (rot) rot.style.display = TOUCH.active && inGame && innerHeight > innerWidth*1.05 ? 'flex' : 'none';
@@ -5097,7 +5097,7 @@ function frame(ts){
   requestAnimationFrame(frame);
 }
 initMenus();
-touchSetup();
+try { touchSetup(); } catch(e){}
 applyGfx();
 setEmu('mouse');
 try { if (/xbox/i.test(navigator.userAgent)) $('xboxTip').style.display = 'block'; } catch(e){}
