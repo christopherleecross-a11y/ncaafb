@@ -2,7 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
 <title>Gridiron Saturday</title>
 <style>
   html,body{margin:0;height:100%;background:#0b1a0f;overflow:hidden;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#f4f4f4}
@@ -1746,7 +1747,7 @@ function drawHalfStats(top){
 function drawHalfHint(){
   if (!G.hs) return;
   ctx.fillStyle = 'rgba(0,0,0,.55)'; rrect(VW - 190, VH - 64, 176, 30, 8); ctx.fill();
-  ctx.fillStyle = '#fff'; ctx.font = 'bold 13px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText((IN.hasPad ? 'A' : 'Enter') + ' · skip halftime show', VW - 102, VH - 49);
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 13px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText((IN.touch ? 'Tap' : IN.hasPad ? 'A' : 'Enter') + ' · skip halftime show', VW - 102, VH - 49);
 }
 
 
@@ -1859,6 +1860,7 @@ function humanActions(){
   if (car === h){
     if (h === P.qb && h.team === P.off && !isRunPhase()){
       if (P.phase !== 'live') return;
+      if (TOUCH.throwTo){ const r = TOUCH.throwTo; TOUCH.throwTo = null; if (r.elig){ throwTo(r, IN.mx, IN.my); return; } }
       for (const [pb, kc, role] of PASS_MAP){ if (hit(pb, kc)){ const r = byRole(P.off, role); if (r && r.elig) throwTo(r, IN.mx, IN.my); return; } }
       return;
     }
@@ -3151,7 +3153,7 @@ function showChoice(kind){
   $('pcHead').textContent = kind === 'pat' ? 'AFTER THE TOUCHDOWN · ' + tname(HUMAN) : 'KICKOFF · ' + tname(HUMAN);
   $('pcSub').textContent = tabbr(0) + ' ' + G.score[0] + ', ' + tabbr(1) + ' ' + G.score[1] + ' · ' + (G.quarter > 4 ? otLabel() : 'Q' + G.quarter) + ' ' + clockText();
   buildCards(true);
-  $('pcHint').textContent = IN.hasPad ? 'Ⓐ to choose' : 'Enter or click to choose';
+  $('pcHint').textContent = IN.touch ? 'Tap to choose' : IN.hasPad ? 'Ⓐ to choose' : 'Enter or click to choose';
   show('playcall', true);
 }
 function pcSubText(){
@@ -3168,7 +3170,9 @@ function showPlayCall(){
   $('pcHead').innerHTML = esc((offense ? 'OFFENSE · ' : 'DEFENSE · ') + tname(HUMAN)) + (UI.flip ? '<span class="flip">FLIPPED</span>' : '');
   $('pcSub').textContent = pcSubText();
   buildCards(offense);
-  $('pcHint').textContent = IN.hasPad ? 'D-pad / stick to choose · Ⓐ call the play' + (offense ? ' · Ⓧ flip it' : '') + ' · Ⓨ timeout' : 'Arrows to choose · Enter to call the play' + (offense ? ' · F flip' : '') + ' · T timeout · or click a card';
+  if (IN.touch){ $('pcHint').innerHTML = 'Tap a play to call it' + (offense ? ' &nbsp;<button class="btn alt" id="pcFlip">Flip play</button>' : '') + ' &nbsp;<button class="btn alt" id="pcTO">Timeout</button>';
+    $('pcFlip') && ($('pcFlip').onclick = () => { UI.flip = !UI.flip; showPlayCall(); }); $('pcTO').onclick = () => { useTimeout(HUMAN); $('pcSub').textContent = pcSubText(); }; }
+  else $('pcHint').textContent = IN.hasPad ? 'D-pad / stick to choose · Ⓐ call the play' + (offense ? ' · Ⓧ flip it' : '') + ' · Ⓨ timeout' : 'Arrows to choose · Enter to call the play' + (offense ? ' · F flip' : '') + ' · T timeout · or click a card';
   show('playcall', true);
 }
 function buildCards(offense){
@@ -3269,11 +3273,111 @@ function drawCard(cvs, item, offense){
   }
 }
 
+// ================================================================== touch controls (tablets and phones)
+// A floating thumbstick on the left half of the screen, Xbox-style Ⓐ Ⓑ Ⓧ Ⓨ buttons plus TE and SPRINT on the right,
+// and pause / replay / camera buttons along the top. Tapping a receiver throws to him. The layer only shows once
+// the screen has been touched, so the keyboard, mouse and controller work exactly as before.
+const TOUCH = {active:false, press:new Set(), held:{}, stick:null, throwTo:null, throwAt:0, labels:''};
+function touchSetup(){
+  const lay = document.createElement('div'); lay.id = 'touch';
+  lay.innerHTML = '<div id="tStickBase"><div id="tStickKnob"></div></div>' +
+    '<div class="tb tface" data-b="Y" style="right:96px;bottom:176px;background:#c9a400">Y<span></span></div>' +
+    '<div class="tb tface" data-b="X" style="right:176px;bottom:100px;background:#1e63c4">X<span></span></div>' +
+    '<div class="tb tface" data-b="B" style="right:16px;bottom:100px;background:#c62828">B<span></span></div>' +
+    '<div class="tb tface" data-b="A" style="right:96px;bottom:24px;background:#2e7d32">A<span></span></div>' +
+    '<div class="tb tsmall" data-b="RBB" style="right:20px;bottom:196px">TE</div>' +
+    '<div class="tb tsprint" data-b="SPR" style="right:196px;bottom:16px">SPRINT</div>' +
+    '<div class="tb ttop" data-b="START" style="left:12px;top:74px">❚❚</div>' +
+    '<div class="tb ttop" data-b="LB" style="left:66px;top:74px">↺</div>' +
+    '<div class="tb ttop" data-b="BACK" style="left:120px;top:74px">🎥</div>';
+  document.body.appendChild(lay);
+  const st = document.createElement('style');
+  st.textContent = '#touch{position:fixed;inset:0;z-index:4;display:none;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}' +
+    '#touch.on{display:block}#game{touch-action:none}' +
+    '#tStickBase{position:absolute;width:132px;height:132px;margin:-66px 0 0 -66px;border-radius:50%;background:rgba(255,255,255,.10);border:2px solid rgba(255,255,255,.35);display:none;pointer-events:none}' +
+    '#tStickKnob{position:absolute;left:50%;top:50%;width:58px;height:58px;margin:-29px 0 0 -29px;border-radius:50%;background:rgba(255,255,255,.45);border:2px solid rgba(255,255,255,.8)}' +
+    '#touch .tb{position:absolute;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff;font:900 24px system-ui;border-radius:50%;opacity:.8;box-shadow:0 3px 10px rgba(0,0,0,.45);border:2px solid rgba(255,255,255,.55)}' +
+    '#touch .tface{width:72px;height:72px}#touch .tface span{font:800 10px system-ui;letter-spacing:.3px;margin-top:-2px;white-space:nowrap}' +
+    '#touch .tsmall{width:54px;height:54px;font-size:14px;background:#455a64}' +
+    '#touch .tsprint{width:auto;height:50px;padding:0 18px;border-radius:25px;font-size:14px;background:#6d4c41}' +
+    '#touch .ttop{width:44px;height:44px;border-radius:10px;font-size:18px;background:rgba(20,28,24,.8)}' +
+    '#touch .tb.dn{opacity:1;transform:scale(.92);filter:brightness(1.25)}' +
+    '#rotateMsg{position:fixed;inset:0;z-index:80;display:none;align-items:center;justify-content:center;text-align:center;background:#0c1a10;color:#fff;font:800 22px system-ui;padding:30px}';
+  document.head.appendChild(st);
+  const rot = document.createElement('div'); rot.id = 'rotateMsg'; rot.innerHTML = '📱↻<br><br>Turn your tablet sideways to play.'; document.body.appendChild(rot);
+  const base = $('tStickBase'), knob = $('tStickKnob'), ptrs = {};
+  const btnOf = el => el && el.closest ? el.closest('.tb') : null;
+  lay.addEventListener('pointerdown', e => {
+    e.preventDefault(); ensureAudio();
+    const b = btnOf(e.target);
+    if (b){ const n = b.dataset.b; ptrs[e.pointerId] = {btn:b, n}; TOUCH.held[n] = true; if (n !== 'SPR') TOUCH.press.add(n); b.classList.add('dn'); try { lay.setPointerCapture(e.pointerId); } catch(_){} return; }
+    const left = e.clientX < innerWidth*0.45;
+    ptrs[e.pointerId] = {x0:e.clientX, y0:e.clientY, t0:performance.now(), stick:left && !TOUCH.stick, moved:false};
+    if (ptrs[e.pointerId].stick){ TOUCH.stick = {id:e.pointerId, x0:e.clientX, y0:e.clientY, dx:0, dy:0};
+      base.style.left = e.clientX + 'px'; base.style.top = e.clientY + 'px'; base.style.display = 'block'; knob.style.transform = ''; }
+    try { lay.setPointerCapture(e.pointerId); } catch(_){}
+  });
+  lay.addEventListener('pointermove', e => {
+    const p = ptrs[e.pointerId]; if (!p || p.btn) return;
+    if (Math.hypot(e.clientX - p.x0, e.clientY - p.y0) > 14) p.moved = true;
+    const s = TOUCH.stick; if (!s || s.id !== e.pointerId) return;
+    let dx = e.clientX - s.x0, dy = e.clientY - s.y0; const R = 56, m = Math.hypot(dx, dy);
+    if (m > R){ s.x0 += dx*(1 - R/m); s.y0 += dy*(1 - R/m); dx = e.clientX - s.x0; dy = e.clientY - s.y0;    // the stick follows a long drag
+      base.style.left = s.x0 + 'px'; base.style.top = s.y0 + 'px'; }
+    s.dx = dx/R; s.dy = dy/R; knob.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+  });
+  const up = e => {
+    const p = ptrs[e.pointerId]; if (!p) return; delete ptrs[e.pointerId];
+    if (p.btn){ TOUCH.held[p.n] = false; p.btn.classList.remove('dn'); return; }
+    if (TOUCH.stick && TOUCH.stick.id === e.pointerId){ TOUCH.stick = null; base.style.display = 'none'; }
+    if (!p.moved && performance.now() - p.t0 < 350) touchTap(e.clientX, e.clientY);
+  };
+  lay.addEventListener('pointerup', up); lay.addEventListener('pointercancel', up);
+  const first = () => { TOUCH.active = true; touchShow(); };
+  window.addEventListener('touchstart', first, {passive:true});
+  window.addEventListener('pointerdown', e => { if (e.pointerType === 'touch') first(); });
+  window.addEventListener('resize', touchShow);
+}
+function touchShow(){
+  const lay = $('touch'); if (!lay) return;
+  const inGame = !$('title').classList.contains('show');
+  lay.classList.toggle('on', TOUCH.active && inGame);
+  const rot = $('rotateMsg'); if (rot) rot.style.display = TOUCH.active && inGame && innerHeight > innerWidth*1.05 ? 'flex' : 'none';
+}
+// a quick tap (no drag): throw to the receiver under the finger, or skip the halftime show
+function touchTap(x, y){
+  if (G.mode === 'half'){ TOUCH.press.add('A'); return; }
+  if (G.mode !== 'play' || !P || !P.human || P.phase !== 'live') return;
+  const h = P.human, b = P.ball;
+  if (!(b.state === 'held' && b.holder === h && h === P.qb && h.team === P.off && !isRunPhase())) return;
+  const rect = cv.getBoundingClientRect(), cx = (x - rect.left)*VW/rect.width, cy = (y - rect.top)*VH/rect.height;
+  let best = null, bd = 1e9;
+  for (const r of P.players){ if (r.team !== P.off || !r.elig || r === h || r._sx === undefined) continue;
+    const d = Math.hypot(cx - r._sx, cy - (r._sy - (r._ss || 10)*1.1)); if (d < bd){ bd = d; best = r; } }
+  if (best && bd < Math.max(70, (best._ss || 10)*3.2)){ TOUCH.throwTo = best; TOUCH.throwAt = performance.now(); }
+}
+// what each button does right now, shown under its letter
+function touchLabels(){
+  let L = {A:'', B:'', X:'', Y:''};
+  if (G.mode === 'half') L.A = 'SKIP';
+  else if (G.mode === 'play' && P && HUMAN >= 0){
+    const h = P.human, b = P.ball, car = b && b.state === 'held' ? b.holder : null;
+    if (P.phase === 'kick' && P.kick && P.kick.meter && P.kick.meter.stage < 2) L.A = 'KICK';
+    else if (P.phase === 'kick') L.A = 'SWITCH';
+    else if (h && car === h && h === P.qb && h.team === P.off && !isRunPhase()) L = {A:'RB', B:'R WR', X:'L WR', Y:'SLOT'};
+    else if (h && car === h) L = {A:'JUKE', B:'SPIN', X:'STIFF', Y:''};
+    else if (h) L = {A:'SWITCH', B:'DIVE', X:'', Y:''};
+  }
+  const key = JSON.stringify(L); if (key === TOUCH.labels) return; TOUCH.labels = key;
+  for (const n in L){ const el = document.querySelector('#touch .tb[data-b="' + n + '"] span'); if (el) el.textContent = L[n]; }
+  const te = document.querySelector('#touch .tb[data-b="RBB"]'); if (te) te.style.display = L.A === 'RB' ? 'flex' : 'none';
+}
+
 // ================================================================== input
 const kp = new Set(), kd = {};
 let pp = new Set();
 const padPrev = {}, stickHeld = {UP:0, DOWN:0, LEFT:0, RIGHT:0};
-const IN = {mx:0, my:0, sprint:false, hasPad:false};
+const IN = {mx:0, my:0, sprint:false, hasPad:false, touch:false};
 window.addEventListener('keydown', e => {
   const tg = e.target && e.target.tagName;
   if (tg === 'INPUT' || tg === 'SELECT') return;
@@ -3309,6 +3413,13 @@ function pollInput(){
   if (kd.ArrowRight || kd.KeyD) mx += 1;
   if (kd.ArrowUp || kd.KeyW) my -= 1;
   if (kd.ArrowDown || kd.KeyS) my += 1;
+  if (TOUCH.active){
+    for (const n of TOUCH.press) pp.add(n); TOUCH.press.clear();
+    if (TOUCH.stick){ mx += TOUCH.stick.dx; my += TOUCH.stick.dy; }
+    spr = spr || !!TOUCH.held.SPR;
+    if (TOUCH.throwTo && performance.now() - TOUCH.throwAt > 400) TOUCH.throwTo = null;
+  }
+  IN.touch = TOUCH.active;
   spr = spr || !!kd.ShiftLeft || !!kd.ShiftRight;
   const m = Math.hypot(mx, my); if (m > 1){ mx /= m; my /= m; }
   IN.mx = mx; IN.my = my; IN.sprint = spr;
@@ -4105,7 +4216,7 @@ function drawTV(top, bottom, H){
     drawCrewTV(PX, PY, s);
     drawSpotBallTV(PX, PY, s);
     const list = P.players.concat(G.replay ? [] : (G.refs || [])).sort((a, c) => a.y - c.y);
-    for (const p of list){ const sx = PX(p.x, p.y); if (sx < -90 || sx > VW + 90) continue; if (p.ref) drawRefTV(p, sx, PY(p.y), s(p.y)); else drawPlayerTV(p, sx, PY(p.y), s(p.y)); }
+    for (const p of list){ const sx = PX(p.x, p.y); p._sx = sx; p._sy = PY(p.y); p._ss = s(p.y); if (sx < -90 || sx > VW + 90) continue; if (p.ref) drawRefTV(p, sx, PY(p.y), s(p.y)); else drawPlayerTV(p, sx, PY(p.y), s(p.y)); }
     drawFlagsTV(PX, PY, s);
     if (!G.lowFx) drawNearBench(PX, PY, s);
     for (const fx of FX){ ctx.globalAlpha = clamp(fx.t*2, 0, 1); ctx.fillStyle = fx.col; const z = Math.max(2, 0.16*s(fx.y)); ctx.fillRect(PX(fx.x, fx.y) - z/2, PY(fx.y) - fx.h*s(fx.y)*0.5 - z/2, z, z); }
@@ -4796,14 +4907,14 @@ function hintText(){
   if (G.demo) return 'Demo game · pick a mode to play';
   if (G.replay) return (IN.hasPad ? 'LB' : 'R') + ' to skip the replay';
   if (G.mode === 'call' && canReplay()) return (IN.hasPad ? 'LB' : 'R') + ' · instant replay of the last play';
-  if (HUMAN < 0) return 'Watching · ' + (IN.hasPad ? 'Menu pause · View button camera · LB replay' : 'Esc pause · V camera · R replay');
+  if (HUMAN < 0) return 'Watching · ' + (IN.touch ? '❚❚ pause · 🎥 camera · ↺ replay' : IN.hasPad ? 'Menu pause · View button camera · LB replay' : 'Esc pause · V camera · R replay');
   if (!P || G.mode !== 'play') return '';
-  if (P.phase === 'kick' && P.kick.meter && P.kick.meter.stage < 2) return IN.hasPad ? 'Ⓐ to set power, Ⓐ again to aim' : 'Space to set power, Space again to aim';
+  if (P.phase === 'kick' && P.kick.meter && P.kick.meter.stage < 2) return IN.hasPad || IN.touch ? 'Ⓐ to set power, Ⓐ again to aim' : 'Space to set power, Space again to aim';
   if (P.phase === 'dead' && canReplay()) return (IN.hasPad ? 'LB' : 'R') + ' · instant replay';
-  const pad = IN.hasPad, h = P.human, b = P.ball, car = b.state === 'held' ? b.holder : null;
+  const pad = IN.hasPad || IN.touch, h = P.human, b = P.ball, car = b.state === 'held' ? b.holder : null;
   if (P.phase === 'kick') return P.human === P.ret ? 'The returner gets under the ball — you take over when it lands' : (pad ? 'Ⓐ switch player · RT sprint' : 'Q switch player · Shift sprint');
   if (h && car === h && h === P.qb && h.team === P.off && !isRunPhase())
-    return pad ? 'Pass: Ⓧ left WR · Ⓨ slot · Ⓑ right WR · Ⓐ RB · RB bumper TE · RT sprint' : 'Pass: 1 left WR · 2 slot · 3 right WR · 4 RB · 5 TE · Shift sprint · arrows/WASD move';
+    return IN.touch ? 'Tap a receiver to throw to him, or use the buttons · left thumb moves the QB' : pad ? 'Pass: Ⓧ left WR · Ⓨ slot · Ⓑ right WR · Ⓐ RB · RB bumper TE · RT sprint' : 'Pass: 1 left WR · 2 slot · 3 right WR · 4 RB · 5 TE · Shift sprint · arrows/WASD move';
   if (h && car === h) return pad ? 'Ⓐ juke · RT sprint' : 'Space juke · Shift sprint';
   return pad ? 'Ⓐ switch player · Ⓑ dive tackle · RT sprint · Menu pause' : 'Q switch player · Space dive tackle · Shift sprint · Esc pause';
 }
@@ -4982,16 +5093,18 @@ function frame(ts){
   G.fps = (G.fps || 0.016)*0.97 + dt*0.03;
   autoGfx(dt);
   step(dt); draw();
+  if (TOUCH.active){ touchShow(); touchLabels(); }
   requestAnimationFrame(frame);
 }
 initMenus();
+touchSetup();
 applyGfx();
 setEmu('mouse');
 try { if (/xbox/i.test(navigator.userAgent)) $('xboxTip').style.display = 'block'; } catch(e){}
 section('Main');
 startDemo();
 if (!window.__NO_LOOP__) requestAnimationFrame(frame);
-window.__gs = {G, step, draw, startHalftime, coachCam, applyGfx, get RS(){ return RS; }, get BAND(){ return BAND; }, drawPlayerTV, get ctx(){ return ctx; }, get DPR(){ return DPR; }, get VW(){ return VW; }, get VH(){ return VH; }, press:c => kp.add(c), keyDown:(c, v) => { kd[c] = v; }, get P(){ return P; }, get S(){ return S; },
+window.__gs = {G, step, draw, TOUCH, touchTap, touchLabels, touchShow, startHalftime, coachCam, applyGfx, get RS(){ return RS; }, get BAND(){ return BAND; }, drawPlayerTV, get ctx(){ return ctx; }, get DPR(){ return DPR; }, get VW(){ return VW; }, get VH(){ return VH; }, press:c => kp.add(c), keyDown:(c, v) => { kd[c] = v; }, get P(){ return P; }, get S(){ return S; },
   beginGame, startExhibition, showPlayCall, startReplay, schoolTune, playTune, playCadence, bandOut, newSeason, simSeasonGame, playSeasonGame, userGame, standings, renderSeason, refreshEditor, section};
 })();
 </script>
