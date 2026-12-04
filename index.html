@@ -2698,7 +2698,7 @@ function otAfterPlay(){
 // ================================================================== game flow
 function resetGame(){
   G.score = [0,0]; G.quarter = 1; G.half = 1; G.clock = G.qlen; G.ot = false; G.otOver = false; G.otP = 0;
-  G.stats = [{}, {}]; G.tos = [3,3]; G.lastRunoff = 0; G.tryTeam = null; G.pendingPAT = null; G.refs = null; G.refP = null; G.flags = []; G.crew = null; G.drive = null; G.lower = null; G.twoMin = {}; G.pcOn = false; G.cardCD = 0; TOUCH.fullTried = false; G.coach = null; G.coachCD = 2; G.coachIntro = false; G.hs = null;
+  G.stats = [{}, {}]; G.tos = [3,3]; G.lastRunoff = 0; G.tryTeam = null; G.pendingPAT = null; G.refs = null; G.refP = null; G.flags = []; G.crew = null; G.drive = null; G.lower = null; G.twoMin = {}; G.pcOn = false; G.cardCD = 0; G.coach = null; G.coachCD = 2; G.coachIntro = false; G.hs = null;
   G.firstRecv = Math.random() < 0.5 ? 0 : 1; G.los = 25; G.poss = G.firstRecv; first(); G.ballY = FW/2;
   G.pendingKO = {team:1-G.firstRecv, from:35};
   flash(tname(G.firstRecv) + ' receive', '', 2.0);
@@ -3313,7 +3313,7 @@ function touchSetup(){
     const b = btnOf(e.target);
     if (b && b.dataset.b === 'FULL'){ toggleFull(); return; }
     if (b){ const n = b.dataset.b; ptrs[e.pointerId] = {btn:b, n}; TOUCH.held[n] = true; if (n !== 'SPR') TOUCH.press.add(n); b.classList.add('dn'); try { lay.setPointerCapture(e.pointerId); } catch(_){} return; }
-    if (!TOUCH.fullTried){ TOUCH.fullTried = true; goFull(); }
+    if (!TOUCH.fullTried) goFull();                       // only once per visit, so Chrome's full-screen notice shows once
     const left = e.clientX < innerWidth*0.45;
     ptrs[e.pointerId] = {x0:e.clientX, y0:e.clientY, t0:performance.now(), stick:left && !TOUCH.stick, moved:false};
     if (ptrs[e.pointerId].stick){ TOUCH.stick = {id:e.pointerId, x0:e.clientX, y0:e.clientY, dx:0, dy:0};
@@ -3337,7 +3337,6 @@ function touchSetup(){
   };
   lay.addEventListener('pointerup', up); lay.addEventListener('pointercancel', up);
   const first = () => { TOUCH.active = true; touchShow(); };
-  document.addEventListener('click', e => { if (TOUCH.active && e.target.closest && e.target.closest('button,.card')) goFull(); }, true);
   window.addEventListener('touchstart', first, {passive:true});
   window.addEventListener('pointerdown', e => { if (e.pointerType === 'touch') first(); });
   window.addEventListener('resize', touchShow);
@@ -3347,6 +3346,8 @@ function touchSetup(){
 function goFull(){
   const d = document.documentElement, rq = d.requestFullscreen || d.webkitRequestFullscreen;
   if (!rq || document.fullscreenElement || document.webkitFullscreenElement) return;
+  try { if (matchMedia('(display-mode: fullscreen)').matches || matchMedia('(display-mode: standalone)').matches || navigator.standalone) return; } catch(e){}   // opened from the home-screen icon: already full screen
+  TOUCH.fullTried = true;
   try { const r = rq.call(d, {navigationUI:'hide'}); if (r && r.then) r.then(() => { try { screen.orientation.lock('landscape').catch(() => {}); } catch(e){} }).catch(() => {}); } catch(e){}
 }
 function toggleFull(){
