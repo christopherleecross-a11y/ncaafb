@@ -905,12 +905,15 @@ const PASS_MAP = [['X','Digit1','WR1'],['Y','Digit2','WR3'],['B','Digit3','WR2']
 
 // ================================================================== players & setup
 function mk(role, key, team, side, pt){
-  const r = TM(team).roster[key], pos = r.pos;
+  const r = effR(team, key) || TM(team).roster[key], pos = r.pos;
   const sh = (HUMAN >= 0 && team !== HUMAN) ? D.shed : [2.0, 3.6];
-  return {role, key, pos, num:r.num, name:r.name, r, team, side, x:pt.x, y:clamp(pt.y, 1, FW-1), vx:0, vy:0, dvx:0, dvy:0,
+  const o = {role, key, pos, num:r.num, name:r.name, r, team, side, x:pt.x, y:clamp(pt.y, 1, FW-1), vx:0, vy:0, dvx:0, dvy:0,
           base: SPEED[pos] + (r.spd - TEMPLATE[pos][0])*0.03, route:null, ri:0, blockT:0, immune:0, stunT:0, tackleCD:0,
           diveT:0, ddx:0, ddy:0, jukeT:0, jukeCD:0, jx:0, jy:0, stam:1, human:false, shed:rand(sh[0], sh[1]), elig:false, job:null,
           face: dirOf(team) === 1 ? 0 : Math.PI, stride: Math.random()*6, skin: SKIN[(r.name.length*7 + r.num*3) % SKIN.length]};
+  if (r._ab && r._ab.shed) o.shed *= r._ab.shed;
+  if (r._zone) o.shed *= 0.85;
+  return o;
 }
 const byRole = (team, role) => P.players.find(p => p.team === team && p.role === role);
 function basePlay(off, op, dp){
@@ -1778,6 +1781,197 @@ function drawTexasStar(top, standTop, night){
   for (let i = 0; i < 10; i++){ const t = -Math.PI/2 + i*Math.PI/5, rr = i % 2 ? R*0.05 : R*0.12; ctx.lineTo(cx + Math.cos(t)*rr, cy + Math.sin(t)*rr); } ctx.closePath(); ctx.fill();
   ctx.restore();
 }
+// ================================================================== fatigue, substitutions and injuries
+// Every starter has an energy level for the game. Being on the field wears it down (running backs and defensive
+// linemen fastest), sitting recovers it. A tired starter plays a little slower and weaker; below 60% he comes out
+// for his backup and goes back in at 82%. Quarterbacks, kickers and punters only leave if they are hurt.
+// Injuries are rare (one or two a game): questionable players return after a few plays, others are out for the game.
+const NO_FATIGUE_SUB = new Set(['QB', 'K', 'P']);
+const DRAIN = {QB:0.012, RB:0.05, WR:0.035, TE:0.03, OL:0.018, DL:0.045, LB:0.038, CB:0.032, S:0.032, K:0, P:0};
+function benchR(t, key){
+  const b = G.bench[t] || (G.bench[t] = {}); if (b[key]) return b[key];
+  const base = TM(t).roster[key], R = rng(hashStr(TM(t).name + '|' + key)), p = {pos:base.pos};
+  for (const s of STATS) p[s] = clamp(Math.round(base[s] - 5 - R()*7), 25, 99);
+  const used = new Set(Object.values(TM(t).roster).map(r => r.num)), rg = NUMS[base.pos] || [1, 99]; let num = 0;
+  for (let i = 0; i < 80; i++){ const pr = rg.length > 2 && R() < 0.5 ? 2 : 0; num = rg[pr] + Math.floor(R()*(rg[pr + 1] - rg[pr] + 1)); if (!used.has(num)) break; }
+  p.num = num; p.name = FIRST[Math.floor(R()*FIRST.length)] + ' ' + LAST[Math.floor(R()*LAST.length)];
+  return (b[key] = p);
+}
+// star abilities from the ratings: one per player, each adds to the ratings that matter for it
+function abilityOf(r){
+  if (!r) return null; const p = r.pos;
+  if (p === 'QB') return r.thr >= 88 ? {n:'Deadeye', b:{thr:6}} : r.awr >= 88 ? {n:'Field General', b:{awr:6, thr:2}} : null;
+  if (p === 'RB') return r.str >= 85 ? {n:'Bruiser', b:{str:7}} : r.spd >= 90 ? {n:'Breakaway', b:{spd:4}} : null;
+  if (p === 'WR' || p === 'TE') return r.hnd >= 88 ? {n:'Sure Hands', b:{hnd:8}} : r.spd >= 92 ? {n:'Deep Threat', b:{spd:4}} : null;
+  if (p === 'OL') return r.str >= 90 ? {n:'Road Grader', b:{str:6}} : null;
+  if (p === 'DL') return r.str >= 88 || r.spd >= 85 ? {n:'Edge Threat', b:{str:6}, shed:0.75} : null;
+  if (p === 'LB') return r.tkl >= 88 ? {n:'Run Stopper', b:{tkl:7}} : null;
+  if (p === 'CB') return r.spd >= 90 && r.awr >= 80 ? {n:'Shutdown', b:{awr:6, spd:2}} : null;
+  if (p === 'S') return r.hnd >= 80 ? {n:'Ballhawk', b:{hnd:9}} : r.tkl >= 88 ? {n:'Enforcer', b:{tkl:6, str:3}} : null;
+  return null;
+}
+const isOut = (t, key) => !!(G.inj && G.inj[t] && G.inj[t][key] > 0);
+// the rating object a play uses for this spot: starter or backup, with fatigue, ability and zone applied
+function effR(t, key){
+  const base = TM(t).roster[key]; if (!base || !G.en) return base;
+  const backup = isOut(t, key) || (!NO_FATIGUE_SUB.has(key) && G.subOut[t][key]);
+  const src = backup ? benchR(t, key) : base, r = Object.assign({}, src);
+  r._backup = backup; r._key = key;
+  if (!backup){
+    const en = G.en[t][key] === undefined ? 1 : G.en[t][key], pen = Math.round((1 - en)*12);
+    if (pen > 0) for (const s of ['spd', 'str', 'hnd', 'tkl', 'awr', 'thr']) r[s] = Math.max(25, r[s] - pen);
+    const ab = abilityOf(base); r._ab = ab;
+    if (ab) for (const s in ab.b) r[s] = Math.min(99, r[s] + ab.b[s]);
+    const z = G.zone[t][key];
+    if (z && z.plays > 0){ r._zone = true; for (const s of ['spd', 'str', 'hnd', 'tkl', 'awr', 'thr']) r[s] = Math.min(99, r[s] + 6); }
+  }
+  return r;
+}
+function fatigueReset(){
+  G.en = [{}, {}]; G.subOut = [{}, {}]; G.inj = [{}, {}]; G.bench = [{}, {}]; G.zone = [{}, {}]; G.mom = 0; G.pulse = 0; G.playN = 0; G.enQ = 1;
+}
+function restAll(amt, floor){ for (const t of [0, 1]) for (const k of ROSTER_KEYS){ const e = G.en[t][k] === undefined ? 1 : G.en[t][k]; G.en[t][k] = Math.max(floor || 0, Math.min(1, e + amt)); } }
+// after every play: energy, substitutions, injuries, hot streaks and the crowd's momentum
+function postPlay(){
+  if (!P || !G.en) return;
+  const r = P.result; if (!r) return;
+  G.playN = (G.playN || 0) + 1;
+  if (G.quarter !== G.enQ){ restAll(G.quarter === 3 ? 1 : 0.2, G.quarter === 3 ? 0.95 : 0); G.enQ = G.quarter; }
+  const kick = P.isKick, onField = [new Set(), new Set()];
+  for (const p of P.players) if (p.r && !p.r._backup && p.key && TM(p.team).roster[p.key]) onField[p.team].add(p.key);
+  for (const t of [0, 1]) for (const k of ROSTER_KEYS){
+    let e = G.en[t][k] === undefined ? 1 : G.en[t][k];
+    if (onField[t].has(k) && !kick){
+      let d = DRAIN[TM(t).roster[k].pos] || 0.03;
+      const p = P.players.find(q => q.team === t && q.key === k);
+      if (p && (p === r.by || p === r.tackler)) d += 0.03;
+      e -= d*(0.85 + Math.random()*0.3);
+    } else e += 0.075;
+    e = clamp(e, 0.2, 1); G.en[t][k] = e;
+    if (!NO_FATIGUE_SUB.has(k)){
+      const was = !!G.subOut[t][k];
+      if (!was && e < 0.6) G.subOut[t][k] = true;
+      else if (was && e >= 0.82) G.subOut[t][k] = false;
+      if (!was && G.subOut[t][k] && !isOut(t, k) && (k === 'RB' || Math.random() < 0.15) && Math.random() < 0.6){
+        const b = benchR(t, k); say('Fresh legs for ' + tname(t) + ': #' + b.num + ' ' + b.name + ' checks in at ' + posWord(b.pos) + '.', 1);
+      }
+    }
+  }
+  // injuries tick down, then maybe a new one
+  for (const t of [0, 1]) for (const k in G.inj[t]){ const n = G.inj[t][k]; if (n > 0 && n < 90){ G.inj[t][k] = n - 1; if (n - 1 === 0){ const s = TM(t).roster[k]; say(s.name + ' is back in the game for ' + tname(t) + '.', 0); } } }
+  if (!kick && r.kind !== 'pen' && !G.demo) maybeInjury(r);
+  hotStreaks(r);
+  momentum(r);
+}
+const posWord = p => ({QB:'quarterback', RB:'running back', WR:'receiver', TE:'tight end', OL:'the offensive line', DL:'the defensive line', LB:'linebacker', CB:'corner', S:'safety', K:'kicker', P:'punter'})[p] || p;
+function maybeInjury(r){
+  let pool = [];
+  if (r.by) pool.push(r.by, r.by); if (r.tackler) pool.push(r.tackler);
+  pool.push(pick(P.players));
+  let v = pick(pool.filter(p => p && p.key && !p.r._backup && !['K', 'P'].includes(p.key)));
+  if (!v) return;
+  const en = G.en[v.team][v.key] === undefined ? 1 : G.en[v.team][v.key];
+  if (Math.random() > (1/85)*(1 + (1 - en)*1.5)) return;
+  if (v.key === 'QB' && Math.random() < 0.6) return;
+  if (isOut(v.team, v.key)) return;
+  const out = Math.random() < 0.3;
+  G.inj[v.team][v.key] = out ? 99 : 4 + Math.floor(Math.random()*9);
+  const b = benchR(v.team, v.key);
+  showLower({kind:'inj', team:v.team, title:'INJURY UPDATE · ' + tabbr(v.team), main:'#' + v.num + ' ' + v.name + ' (' + v.pos + ') · ' + (out ? 'out for the game' : 'questionable to return'), t:6, delay:1.2});
+  say(pick(['There is a player down on the field.', 'We have an injury on the play.']) + ' ' + v.name + ' is being looked at by the trainers.', 0, 1);
+  say((out ? 'And he will not return. ' : '') + '#' + b.num + ' ' + b.name + ' will take over at ' + posWord(v.pos) + '.', 1);
+}
+// "in the zone": a star (a player with an ability) who strings three big plays together gets a boost for 8 plays
+function hotStreaks(r){
+  const cc = G.cc || {}, credit = [], blame = [];
+  const gain = r.kind === 'td' ? 99 : (G.poss === cc.poss ? G.los - cc.los : 0);
+  if (!P.isKick){
+    const car = r.by, comp = P.thrown && car && car.team === P.off && car !== P.qb;
+    if (P.turnover){ if (P.thrown) blame.push(P.qb); else if (car && car.team === P.off) blame.push(car); if (car && car.team === P.def) credit.push(car); }
+    else if (comp && gain >= 15){ credit.push(P.qb, car); }
+    else if (car && car.team === P.off && !P.thrown && gain >= 10) credit.push(car);
+    if (r.tackler && car && car.team === P.off && gain < 0) credit.push(r.tackler);
+  }
+  for (const t of [0, 1]) for (const k in G.zone[t]){ const z = G.zone[t][k]; if (z.plays > 0){ z.plays--; if (z.plays === 0) z.streak = 0; } else if (G.playN - z.last > 14) z.streak = 0; }
+  for (const p of blame){ if (!p || !p.key) continue; const z = G.zone[p.team][p.key]; if (z){ if (z.plays > 0) say(p.name + ' is out of the zone after that one.', 1); z.plays = 0; z.streak = 0; } }
+  for (const p of credit){
+    if (!p || !p.key || p.r._backup) continue;
+    const ab = abilityOf(TM(p.team).roster[p.key]); if (!ab) continue;
+    const z = G.zone[p.team][p.key] || (G.zone[p.team][p.key] = {streak:0, plays:0, last:0});
+    z.streak++; z.last = G.playN;
+    if (z.streak >= 3 && z.plays <= 0){
+      z.plays = 8;
+      showLower({kind:'zone', team:p.team, title:'IN THE ZONE · ' + ab.n.toUpperCase(), main:'#' + p.num + ' ' + p.name, t:5, delay:1.5});
+      say(pick([p.name + ' is in the zone right now.', 'You cannot stop ' + p.name + ' right now. He is in a groove.', p.name + ' is on fire.']), 1);
+    }
+  }
+}
+// ================================================================== stadium pulse
+// The home crowd gets loud when the visitors have the ball: louder on third down, in a close fourth quarter, after
+// big plays for the home team, and in the loudest stadiums. A loud crowd shakes the picture, makes the visiting
+// receivers' buttons flicker, causes false starts and rattles the quarterback. At a neutral site only the Cotton
+// Bowl rocks (each half of the stadium for its own team); bowl games stay calm.
+const LOUD = {'LSU':1, 'Texas A&M':1, 'Penn State':1, 'Oregon':0.98, 'Clemson':0.95, 'Oklahoma':0.97, 'Ohio State':0.95, 'Michigan':0.92, 'Alabama':0.95, 'Georgia':0.95,
+  'Tennessee':0.95, 'Washington':0.92, 'Florida':0.92, 'Auburn':0.9, 'Texas':0.92, 'Nebraska':0.9, 'Iowa':0.88, 'Wisconsin':0.9, 'Ole Miss':0.88, 'South Carolina':0.88,
+  'Virginia Tech':0.9, 'Texas Tech':0.88, 'Kansas State':0.86, 'Notre Dame':0.85, 'Florida State':0.88, 'Missouri':0.85, 'Arkansas':0.88, 'Utah':0.88, 'Kentucky':0.84, 'Mississippi State':0.88, 'Oklahoma State':0.84};
+function pulseOn(){ // does the crowd bother this offense?
+  if (!P || !G.ctx || G.demo) return false;
+  if (G.ctx.split) return true;
+  if (G.ctx.neutral) return false;
+  return P.off === 1;
+}
+function calcPulse(){
+  if (!P) return 0;
+  const home = G.ctx && G.ctx.split ? P.def : 0, tm = TM(home);
+  let L = LOUD[tm.name] !== undefined ? LOUD[tm.name]*0.75 : 0.35 + clamp((tm.level || 75) - 65, 0, 30)/30*0.3;
+  if (G.down >= 3) L += 0.15;
+  if (G.quarter >= 4 && Math.abs(G.score[0] - G.score[1]) <= 8) L += 0.1;
+  const hm = G.ctx && G.ctx.split ? (home === 0 ? G.mom : -G.mom) : G.mom;
+  L += hm*0.2;
+  const behind = G.score[1 - home] - G.score[home];
+  if (G.half === 2 && behind >= 21) L -= 0.35;
+  if (G.ctx && G.ctx.split) L += 0.05;
+  return clamp(L, 0, 1);
+}
+function momentum(r){
+  G.mom *= 0.85;
+  const cc = G.cc || {}; let who = -1, amt = 0.25;
+  if (r.kind === 'td') who = r.team;
+  else if (P.turnover) who = P.def;
+  else if (r.tackler && r.by === P.qb && P.op && P.op.type === 'pass' && !P.thrown && G.poss === cc.poss && G.los < cc.los) who = P.def;
+  else if (cc.poss !== undefined && cc.poss !== G.poss && cc.down === 4) who = 1 - cc.poss;
+  else if (G.poss === cc.poss && G.los - cc.los >= 20){ who = P.off; amt = 0.18; }
+  if (who >= 0) G.mom = clamp(G.mom + (who === 0 ? amt : -amt), -1, 1);
+}
+function updatePulse(dt){
+  if (G.mode !== 'play' || !P || P.isKick){ return; }
+  const on = pulseOn(); G.pulse = on ? calcPulse() : 0;
+  if (!on || P.phase !== 'presnap') return;
+  if (G.pulse > 0.55) G.shake = Math.max(G.shake || 0, (G.pulse - 0.5)*4.5);
+  if (!P.pulseSaid){ P.pulseSaid = true;
+    if (G.pulse > 0.6) try { swell(0.15 + G.pulse*0.25); } catch(e){}
+    if (G.pulse > 0.85 && G.down >= 3 && Math.random() < 0.35) say(pick(['Listen to this crowd!', 'It is deafening in here.', 'The quarterback is asking the crowd to settle down. Good luck with that.']), 1); }
+}
+const pulseFlicker = () => pulseOn() && G.pulse > 0.6 && P && (P.phase === 'presnap' || (P.phase === 'live' && P.t < 1.6)) && Math.random() < (G.pulse - 0.55)*1.1;
+function drawZoneAura(x, y, s){
+  const r = Math.max(14, s*1.7), a = 0.75 + Math.sin(G.time*8)*0.2;
+  ctx.save(); ctx.globalAlpha = a; const g = ctx.createRadialGradient(x, y, r*0.2, x, y, r);
+  g.addColorStop(0, 'rgba(255,200,60,1)'); g.addColorStop(0.5, 'rgba(255,120,20,.7)'); g.addColorStop(1, 'rgba(255,60,0,0)'); ctx.fillStyle = g;
+  ctx.beginPath(); ctx.ellipse(x, y, r, r*0.4, 0, 0, Math.PI*2); ctx.fill();
+  for (let i = 0; i < 5; i++){ const f = (G.time*1.6 + i/5) % 1, fx = x + Math.sin(i*2.3 + G.time*3)*r*0.6, fy = y - f*s*2.6; ctx.globalAlpha = (1 - f)*0.8; ctx.fillStyle = i % 2 ? '#ffb300' : '#ff6d00'; ctx.beginPath(); ctx.arc(fx, fy, Math.max(1.5, s*0.12*(1 - f)), 0, Math.PI*2); ctx.fill(); }
+  ctx.restore();
+}
+function drawPulse(top){
+  if (G.mode !== 'play' || !P || P.isKick || !pulseOn() || G.pulse < 0.3 || (P.phase !== 'presnap' && !(P.phase === 'live' && P.t < 2))) return;
+  const home = G.ctx && G.ctx.split ? P.def : 0, tm = TM(home), w = 190, h = 34, x = VW/2 - w/2, y = top + 6;
+  ctx.save(); ctx.fillStyle = 'rgba(10,16,13,.85)'; rrect(x, y, w, h, 8); ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.font = '900 10px system-ui'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText('STADIUM PULSE · ' + tabbr(home), x + 10, y + 10);
+  const n = 16, lit = Math.round(G.pulse*n);
+  for (let i = 0; i < n; i++){ const bx = x + 10 + i*10.6, on = i < lit, wob = on ? Math.sin(G.time*14 + i)*1.5 : 0;
+    ctx.fillStyle = on ? (i < 7 ? '#43a047' : i < 12 ? '#fdd835' : '#e53935') : 'rgba(255,255,255,.15)'; ctx.fillRect(bx, y + 18 - wob, 8, 10 + wob); }
+  ctx.restore();
+}
+
 // ================================================================== clock: 40-second play clock, delay of game, late-half rules
 // the "final two minutes" rules use the real 2:00 with long quarters; with short quarters the window scales down
 const lateW = () => G.qlen >= 480 ? 120 : Math.max(20, Math.round(G.qlen*2/15));
@@ -1883,7 +2077,7 @@ function throwTo(r, lx, ly){
   if (lx || ly){ pt = {x: pt.x + (lx || 0)*3.5, y: pt.y + (ly || 0)*3.5}; }
   const d = Math.hypot(pt.x - qb.x, pt.y - qb.y);
   const [, press] = nearestOpp(qb);
-  const err = (0.02*d + (press < 2 ? 1.1 : press < 3.5 ? 0.4 : 0) + Math.hypot(qb.vx, qb.vy)*0.06)*clamp(1.6 - qb.r.thr*0.009, 0.6, 1.4);
+  const err = (0.02*d + (press < 2 ? 1.1 : press < 3.5 ? 0.4 : 0) + Math.hypot(qb.vx, qb.vy)*0.06)*clamp(1.6 - qb.r.thr*0.009, 0.6, 1.4)*(pulseOn() ? 1 + Math.max(0, G.pulse - 0.5)*0.5 : 1);
   const ang = Math.random()*Math.PI*2, e = err*Math.random();
   const to = {x: pt.x + Math.cos(ang)*e, y: clamp(pt.y + Math.sin(ang)*e, -1, FW+1)};
   { const [cov, cd] = nearestOpp(r);
@@ -2143,7 +2337,8 @@ function score(team, pts){ G.score[team] += pts; }
 function nextDown(){ G.down++; if (G.down > 4){ G.poss = 1-G.poss; G.los = 100-G.los; first(); flash('Turnover on downs', '', 1.6); } }
 function stat(p){
   const t = G.stats[p.team]; if (!t) return {};
-  return t[p.key] || (t[p.key] = {name:p.name, num:p.num, pos:p.pos, pa:0, pc:0, py:0, ptd:0, pint:0, ra:0, ry:0, rtd:0, rec:0, rey:0, retd:0, tk:0, sk:0, int:0});
+  const k = p.key + (p.r && p.r._backup ? '_b' : '');
+  return t[k] || (t[k] = {name:p.name, num:p.num, pos:p.pos, pa:0, pc:0, py:0, ptd:0, pint:0, ra:0, ry:0, rtd:0, rec:0, rey:0, retd:0, tk:0, sk:0, int:0});
 }
 function recordStats(){
   const r = P.result; if (!r || P.isKick) return;
@@ -2207,6 +2402,7 @@ function resolvePlay(){
   twoMinuteCheck(before, P.clock0);
   try { annSituation(); crowdSituation(); } catch(e){}
   try { maybeCard(); } catch(e){}
+  try { postPlay(); } catch(e){}
   try { coachReact(); } catch(e){}
   afterPlay();
 }
@@ -2399,8 +2595,9 @@ function preSnapFoul(){
   if (!canPen() || P.op.type === 'punt' || P.op.type === 'fg') return;
   const r = Math.random(), off = P.off, def = P.def;
   let pl = null, kind = null;
-  if (r < 0.014){ kind = 'false'; pl = byRole(off, pick(['LT','LG','RG','RT','TE'])); if (pl){ pl.x += P.dir*0.7; pl.face = P.dir === 1 ? 0 : Math.PI; } }
-  else if (r < 0.026){ kind = 'offside'; pl = byRole(def, pick(['DE1','DT1','DT2','DE2'])); if (pl){ pl.x -= P.dir*1.8; pl.vx = -P.dir*3; } }
+  const loud = pulseOn() ? Math.max(0, calcPulse() - 0.45)*0.05 : 0;   // a loud road crowd draws false starts
+  if (r < 0.014 + loud){ kind = 'false'; pl = byRole(off, pick(['LT','LG','RG','RT','TE'])); if (pl){ pl.x += P.dir*0.7; pl.face = P.dir === 1 ? 0 : Math.PI; } }
+  else if (r < 0.026 + loud){ kind = 'offside'; pl = byRole(def, pick(['DE1','DT1','DT2','DE2'])); if (pl){ pl.x -= P.dir*1.8; pl.vx = -P.dir*3; } }
   if (!pl) return;
   callFoul(kind, pl, kind === 'false' ? ['H','L','U'] : ['H','L']);
   P.phase = 'dead'; P.deadT = 1.9; P.result = {kind:'pen'}; whistle();
@@ -2698,7 +2895,7 @@ function otAfterPlay(){
 // ================================================================== game flow
 function resetGame(){
   G.score = [0,0]; G.quarter = 1; G.half = 1; G.clock = G.qlen; G.ot = false; G.otOver = false; G.otP = 0;
-  G.stats = [{}, {}]; G.tos = [3,3]; G.lastRunoff = 0; G.tryTeam = null; G.pendingPAT = null; G.refs = null; G.refP = null; G.flags = []; G.crew = null; G.drive = null; G.lower = null; G.twoMin = {}; G.pcOn = false; G.cardCD = 0; G.coach = null; G.coachCD = 2; G.coachIntro = false; G.hs = null;
+  G.stats = [{}, {}]; G.tos = [3,3]; G.lastRunoff = 0; G.tryTeam = null; G.pendingPAT = null; G.refs = null; G.refP = null; G.flags = []; G.crew = null; G.drive = null; G.lower = null; G.twoMin = {}; G.pcOn = false; G.cardCD = 0; G.coach = null; G.coachCD = 2; G.coachIntro = false; G.hs = null; fatigueReset();
   G.firstRecv = Math.random() < 0.5 ? 0 : 1; G.los = 25; G.poss = G.firstRecv; first(); G.ballY = FW/2;
   G.pendingKO = {team:1-G.firstRecv, from:35};
   flash(tname(G.firstRecv) + ' receive', '', 2.0);
@@ -3158,7 +3355,14 @@ function showChoice(kind){
 }
 function pcSubText(){
   const t = G.tryTeam !== null && G.tryTeam !== undefined ? 'Two-point try' : downText() + ' · ' + ballOnText();
-  return t + ' · ' + (G.quarter > 4 ? otLabel() : 'Q' + G.quarter) + ' ' + clockText() + ' · ' + tabbr(0) + ' ' + G.score[0] + ', ' + tabbr(1) + ' ' + G.score[1] + ' · Timeouts left: ' + G.tos[HUMAN];
+  let x = t + ' · ' + (G.quarter > 4 ? otLabel() : 'Q' + G.quarter) + ' ' + clockText() + ' · ' + tabbr(0) + ' ' + G.score[0] + ', ' + tabbr(1) + ' ' + G.score[1] + ' · Timeouts left: ' + G.tos[HUMAN];
+  if (G.en && HUMAN >= 0){ const out = [], rest = [], hot = [];
+    for (const k of ROSTER_KEYS){ const s = TM(HUMAN).roster[k]; if (isOut(HUMAN, k)) out.push(s.pos + ' ' + s.name.split(' ').pop()); else if (G.subOut[HUMAN][k] && !NO_FATIGUE_SUB.has(k)) rest.push(s.pos + ' ' + s.name.split(' ').pop());
+      const z = G.zone[HUMAN][k]; if (z && z.plays > 0) hot.push(s.name.split(' ').pop()); }
+    if (hot.length) x += ' · 🔥 In the zone: ' + hot.join(', ');
+    if (out.length) x += ' · Injured: ' + out.join(', ');
+    if (rest.length) x += ' · Resting: ' + rest.join(', '); }
+  return x;
 }
 function showPlayCall(){
   const offense = HUMAN === G.poss;
@@ -4214,6 +4418,7 @@ function drawTV(top, bottom, H){
         for (const p of P.players){
           if (p.team !== P.off || !p.route || p.ri >= p.route.length) continue;
           const isRun = P.op.type === 'run' && p.role === 'RB'; if (!p.elig && !isRun) continue;
+          if (pulseFlicker()) continue;
           ctx.strokeStyle = isRun ? '#ffd54a' : (BADGE[p.role] ? BADGE[p.role].col : '#fff');
           ctx.beginPath(); ctx.moveTo(PX(p.x, p.y), PY(p.y)); for (let i = p.ri; i < p.route.length; i++) ctx.lineTo(PX(p.route[i].x, p.route[i].y), PY(p.route[i].y)); ctx.stroke();
         }
@@ -4233,7 +4438,7 @@ function drawTV(top, bottom, H){
     drawCrewTV(PX, PY, s);
     drawSpotBallTV(PX, PY, s);
     const list = P.players.concat(G.replay ? [] : (G.refs || [])).sort((a, c) => a.y - c.y);
-    for (const p of list){ const sx = PX(p.x, p.y); p._sx = sx; p._sy = PY(p.y); p._ss = s(p.y); if (sx < -90 || sx > VW + 90) continue; if (p.ref) drawRefTV(p, sx, PY(p.y), s(p.y)); else drawPlayerTV(p, sx, PY(p.y), s(p.y)); }
+    for (const p of list){ const sx = PX(p.x, p.y); p._sx = sx; p._sy = PY(p.y); p._ss = s(p.y); if (sx < -90 || sx > VW + 90) continue; if (p.ref) drawRefTV(p, sx, PY(p.y), s(p.y)); else { if (p.r && p.r._zone) drawZoneAura(sx, PY(p.y), s(p.y)); drawPlayerTV(p, sx, PY(p.y), s(p.y)); } }
     drawFlagsTV(PX, PY, s);
     if (!G.lowFx) drawNearBench(PX, PY, s);
     for (const fx of FX){ ctx.globalAlpha = clamp(fx.t*2, 0, 1); ctx.fillStyle = fx.col; const z = Math.max(2, 0.16*s(fx.y)); ctx.fillRect(PX(fx.x, fx.y) - z/2, PY(fx.y) - fx.h*s(fx.y)*0.5 - z/2, z, z); }
@@ -4252,13 +4457,14 @@ function drawTV(top, bottom, H){
     if (HUMAN === P.off && P.qb && b.state === 'held' && b.holder === P.qb && P.qb.human && !isRunPhase() && P.phase !== 'dead'){
       for (const role in BADGE){
         const r = byRole(P.off, role); if (!r || !r.elig) continue;
+        if (pulseFlicker()) continue;                       // a loud road crowd: the buttons flicker
         const bg = BADGE[role], sr = s(r.y), x = PX(r.x, r.y), y = PY(r.y) - 3.3*sr, lbl = IN.hasPad ? bg.pad : bg.key, rad = Math.max(9, 0.6*sr);
         ctx.fillStyle = bg.col; ctx.beginPath(); ctx.arc(x, y, rad, 0, Math.PI*2); ctx.fill(); ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 2; ctx.stroke();
         ctx.fillStyle = role === 'WR3' ? '#222' : '#fff'; ctx.font = 'bold ' + (lbl.length > 1 ? rad*0.85 : rad*1.2) + 'px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(lbl, x, y + 1);
       }
     }
     const h = P.human;
-    if (h){ const sh = s(h.y); ctx.font = 'bold 12px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.75)'; const t = '#' + h.num + ' ' + h.name; ctx.strokeText(t, PX(h.x, h.y), PY(h.y) + 0.45*sh); ctx.fillStyle = '#ffeb3b'; ctx.fillText(t, PX(h.x, h.y), PY(h.y) + 0.45*sh); }
+    if (h){ const sh = s(h.y); ctx.font = 'bold 12px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.75)'; const t = '#' + h.num + ' ' + h.name + (h.r && h.r._zone ? ' 🔥' : h.r && h.r._ab ? ' ★' : '') + (h.r && h.r._backup ? ' (backup)' : ''); ctx.strokeText(t, PX(h.x, h.y), PY(h.y) + 0.45*sh); ctx.fillStyle = '#ffeb3b'; ctx.fillText(t, PX(h.x, h.y), PY(h.y) + 0.45*sh); }
   }
   if (night){ ctx.fillStyle = 'rgba(4,10,32,.30)'; ctx.fillRect(-VW, farY - 8, VW*3, top + H - farY + 400); }
   ctx.restore();
@@ -4853,6 +5059,7 @@ function drawScene(){
     if (HUMAN === P.off && P.qb && b.state === 'held' && b.holder === P.qb && P.qb.human && !isRunPhase() && P.phase !== 'dead'){
       for (const role in BADGE){
         const r = byRole(P.off, role); if (!r || !r.elig) continue;
+        if (pulseFlicker()) continue;                       // a loud road crowd: the buttons flicker
         const bg = BADGE[role], x = X(r.x), y = Y(r.y) - 1.9*sc, lbl = IN.hasPad ? bg.pad : bg.key;
         ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.beginPath(); ctx.arc(x + 2, y + 2, 0.72*sc, 0, Math.PI*2); ctx.fill();
         ctx.fillStyle = bg.col; ctx.beginPath(); ctx.arc(x, y, 0.72*sc, 0, Math.PI*2); ctx.fill();
@@ -4883,6 +5090,7 @@ function drawScene(){
 
   drawLower(top, H);
   drawCoachCam(top);
+  drawPulse(top);
   drawHUD(top);
   drawHalfStats(top); drawHalfHint();
   if (P && P.phase === 'kick' && P.kick && P.kick.meter && P.kick.meter.stage < 2){
@@ -5075,7 +5283,7 @@ function step(dt){
   if (!G.paused && G.mode === 'play'){ const n = dt > 0.025 ? 2 : 1, p0 = P; for (let i = 0; i < n; i++){ if (G.mode !== 'play' || (i && P === p0 && P.phase === 'over')) break; updatePlay(dt/n); } if (!G.demo) recordFrame(dt); }
   if (!G.paused && P && G.mode === 'call') idleUpdate(dt);
   if (!G.paused && G.mode === 'half') updateHalf(dt);
-  updateLower(dt); updateCoach(dt); updatePlayClock(dt); bandCadenceTick(dt);
+  updateLower(dt); updateCoach(dt); updatePulse(dt); updatePlayClock(dt); bandCadenceTick(dt);
   if (!G.paused && P && G.tm && G.tm[0]){ try { updateRefs(dt); updateFlags(dt); updateCrew(dt); } catch(e){ if (window.__NO_LOOP__) throw e; } }
   if (G.msgT > 0) G.msgT -= dt;
   G.time = (G.time || 0) + dt;
@@ -5121,7 +5329,7 @@ try { if (/xbox/i.test(navigator.userAgent)) $('xboxTip').style.display = 'block
 section('Main');
 startDemo();
 if (!window.__NO_LOOP__) requestAnimationFrame(frame);
-window.__gs = {G, step, draw, TOUCH, touchTap, touchLabels, touchShow, startHalftime, coachCam, applyGfx, get RS(){ return RS; }, get BAND(){ return BAND; }, drawPlayerTV, get ctx(){ return ctx; }, get DPR(){ return DPR; }, get VW(){ return VW; }, get VH(){ return VH; }, press:c => kp.add(c), keyDown:(c, v) => { kd[c] = v; }, get P(){ return P; }, get S(){ return S; },
+window.__gs = {G, step, draw, effR, calcPulse, TOUCH, touchTap, touchLabels, touchShow, startHalftime, coachCam, applyGfx, get RS(){ return RS; }, get BAND(){ return BAND; }, drawPlayerTV, get ctx(){ return ctx; }, get DPR(){ return DPR; }, get VW(){ return VW; }, get VH(){ return VH; }, press:c => kp.add(c), keyDown:(c, v) => { kd[c] = v; }, get P(){ return P; }, get S(){ return S; },
   beginGame, startExhibition, showPlayCall, startReplay, schoolTune, playTune, playCadence, bandOut, newSeason, simSeasonGame, playSeasonGame, userGame, standings, renderSeason, refreshEditor, section};
 })();
 </script>
