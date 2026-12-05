@@ -5201,7 +5201,8 @@ function drawKickCam(top, bottom, H){
     const sh = P3(b.x, b.y, 0), q = P3(b.x, b.y, Math.max(0, b.h + 0.2)); if (!q) return;
     if (sh){ ctx.fillStyle = 'rgba(0,0,0,.28)'; ctx.beginPath(); ctx.ellipse(sh[0], sh[1], 0.35*sh[2], 0.08*sh[2], 0, 0, Math.PI*2); ctx.fill(); }
     if (q[2] < 30){ ctx.fillStyle = 'rgba(255,255,255,.45)'; ctx.beginPath(); ctx.arc(q[0], q[1], Math.max(5, q[2]*0.42), 0, Math.PI*2); ctx.fill(); }   // a halo so a far-off ball stands out against the crowd
-    drawBall(q[0], q[1], q[2]*1.15, Math.PI/2 + Math.sin(G.time*3)*0.15, G.time*16);
+    const tum = kickTumble();
+    drawBall(q[0], q[1], q[2]*1.15, Math.PI/2, 0, tum !== null ? Math.abs(Math.sin(tum)) : 0.7);
   };
   if (ballBeyond){ ballDraw(); posts(); } else { posts(); ballDraw(); }
   // a little line in front: the holder and kicker as dark shapes at the bottom edge
@@ -5532,7 +5533,8 @@ function drawTV(top, bottom, H){
       const by = Math.max(-1, b.y), sb = s(by);
       ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.beginPath(); ctx.ellipse(PX(b.x, by), PY(by), 0.4*sb, 0.12*sb, 0, 0, Math.PI*2); ctx.fill();
       const lift = (b.h + 1.1)*sb*0.9;
-      drawBall(PX(b.x, by), PY(by) - lift, sb*1.1, b.to ? (b.to.x >= b.from.x ? -0.35 : Math.PI + 0.35) : G.time*9, G.time*18);
+      const tum = kickTumble();
+      drawBall(PX(b.x, by), PY(by) - lift, sb*1.1, tum !== null ? tum : b.to ? (b.to.x >= b.from.x ? -0.35 : Math.PI + 0.35) : G.time*9, G.time*18);
     }
     // pass-target badges and controlled-player label
     if (HUMAN === P.off && (!NET.on || P.off === NET.me) && P.qb && b.state === 'held' && b.holder === P.qb && P.qb.human && !isRunPhase() && P.phase !== 'dead'){
@@ -6141,7 +6143,8 @@ function drawScene(){
     if (b.state === 'air' || b.state === 'kick' || b.state === 'loose'){
       ctx.fillStyle = 'rgba(0,0,0,.32)'; ctx.beginPath(); ctx.ellipse(X(b.x), Y(b.y), (0.42 - Math.min(0.2, b.h*0.01))*sc, 0.24*sc, 0, 0, Math.PI*2); ctx.fill();
       const lift = b.h*sc*0.45, grow = 1 + Math.min(0.6, b.h*0.025);
-      drawBall(X(b.x), Y(b.y) - lift, sc*grow, b.to ? Math.atan2(b.to.y - b.from.y, b.to.x - b.from.x) : G.time*9, G.time*18);
+      const tum = kickTumble();
+      drawBall(X(b.x), Y(b.y) - lift, sc*grow, b.to ? Math.atan2(b.to.y - b.from.y, b.to.x - b.from.x) : G.time*9, G.time*18, tum !== null ? Math.abs(Math.cos(tum)) : 1);
     }
     if (HUMAN === P.off && (!NET.on || P.off === NET.me) && P.qb && b.state === 'held' && b.holder === P.qb && P.qb.human && !isRunPhase() && P.phase !== 'dead'){
       for (const role in BADGE){
@@ -6242,16 +6245,26 @@ function hintText(){
   if (h && car === h) return pad ? 'Ⓐ juke · RT sprint' : 'Space juke · Shift sprint';
   return pad ? 'Ⓐ switch player · Ⓑ dive tackle · RT sprint · Menu pause' : 'Q switch player · Space dive tackle · Shift sprint · Esc pause';
 }
-function drawBall(x, y, sc, ang, spin){
+// stretch < 1 foreshortens the long axis: a ball tumbling end over end toward or away from the camera
+function drawBall(x, y, sc, ang, spin, stretch){
+  const st = stretch === undefined ? 1 : stretch, L = Math.max(0.27, 0.42*st);
   ctx.save(); ctx.translate(x, y); ctx.rotate(ang || 0);
   const g = ctx.createLinearGradient(0, -0.26*sc, 0, 0.26*sc);
   g.addColorStop(0, '#a0582a'); g.addColorStop(1, '#5e2e0f');
-  ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(0, 0, 0.42*sc, 0.26*sc, 0, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(0, 0, L*sc, 0.26*sc, 0, 0, Math.PI*2); ctx.fill();
   ctx.strokeStyle = '#fff'; ctx.lineWidth = Math.max(1, sc*0.05);
-  const lo = spin ? Math.sin(spin)*0.1*sc : 0;
-  ctx.beginPath(); ctx.moveTo(-0.16*sc, lo); ctx.lineTo(0.16*sc, lo); ctx.stroke();
-  for (let i = -2; i <= 2; i++){ ctx.beginPath(); ctx.moveTo(i*0.06*sc, lo - 0.05*sc); ctx.lineTo(i*0.06*sc, lo + 0.05*sc); ctx.stroke(); }
+  const lo = spin ? Math.sin(spin)*0.1*sc : 0, k = L/0.42;
+  if (k > 0.72){
+    ctx.beginPath(); ctx.moveTo(-0.16*sc*k, lo); ctx.lineTo(0.16*sc*k, lo); ctx.stroke();
+    for (let i = -2; i <= 2; i++){ ctx.beginPath(); ctx.moveTo(i*0.06*sc*k, lo - 0.05*sc); ctx.lineTo(i*0.06*sc*k, lo + 0.05*sc); ctx.stroke(); }
+  }
   ctx.restore();
+}
+// kicked balls (kickoffs, field goals, extra points, onside kicks, blocked kicks) go end over end; punts spiral
+function kickTumble(){
+  const b = P && P.ball, k = P && P.kick;
+  if (!b || b.state !== 'kick' || !k || k.type === 'punt') return null;
+  return (k.t - k.kickAt)*(k.blocked ? 30 : 19)*(P.dir || 1);
 }
 function drawPlayer(p, x, y, sc){
   const t = uniform(p.team), T0 = TM(p.team), r = 0.82*sc;
