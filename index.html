@@ -67,6 +67,13 @@
   .card.sel{border-color:#ffd54a;box-shadow:0 0 0 3px rgba(255,213,74,.3)}
   .card canvas{width:100%;height:auto;border-radius:8px;display:block}
   .card b{display:block;margin-top:5px;font-size:16px}
+  .netwait{display:none;position:fixed;left:50%;top:38%;transform:translate(-50%,-50%);background:rgba(10,16,13,.92);border:2px solid #ffd54a;border-radius:14px;padding:18px 28px;color:#ffd54a;font:800 20px system-ui;z-index:30;text-align:center}
+  .netwait.show{display:block}
+  .netbox{max-width:760px;margin:14px auto 0;background:rgba(255,255,255,.06);border-radius:10px;padding:12px 14px;text-align:center}
+  .netbox input{font:800 20px system-ui;width:110px;text-align:center;text-transform:uppercase;letter-spacing:.2em;padding:6px;border-radius:8px;border:1px solid rgba(255,255,255,.3);background:#0e1512;color:#fff}
+  .netbox .btn{margin:4px}
+  #netStatus{margin-top:8px;min-height:20px;font-size:14px}
+  #netStatus b{font-size:28px;letter-spacing:.25em;color:#ffd54a}
   .keys2{display:grid;grid-template-columns:1fr 1fr;gap:10px;max-width:760px;margin:10px auto 0;font-size:13px;line-height:1.55;background:rgba(255,255,255,.06);border-radius:10px;padding:10px 14px}
   .pcp{display:inline-block;font-size:13px;font-weight:900;letter-spacing:.06em;padding:3px 9px;border-radius:12px;margin-right:6px;vertical-align:middle}
   .pcp.p0{background:#ffeb3b;color:#222} .pcp.p1{background:#40c4ff;color:#002}
@@ -188,6 +195,13 @@
         <div><b>Player 2 · away team · blue ring</b><br>Move arrow keys · Sprint Right Shift or M<br>Ⓐ = K or Enter · Ⓑ = L · Ⓧ = J · Ⓨ = I<br>TE / next formation = O · Audible / lob = U</div>
         <div class="muted" style="grid-column:1/-1">Two controllers work too: the first one is Player 1, the second is Player 2. Esc pauses. Each player calls plays in turn — the other one looks away.</div>
       </div>
+      <div class="netbox">
+        <b>Play online · two Chromebooks or computers</b><br>
+        <span class="muted">The host plays the home team (left) against the away team (right). The other player types the host's code.</span><br>
+        <button class="btn" id="netHost">Host a game</button>
+        &nbsp; or &nbsp; <input id="netCode" maxlength="4" placeholder="CODE" autocomplete="off"> <button class="btn alt" id="netJoin">Join</button>
+        <div id="netStatus" class="muted"></div>
+      </div>
       <button class="you" id="exW" style="max-width:520px;display:block;margin:14px auto 0">Watch: the computer plays both teams</button>
       <button class="big" id="exStart">KICK OFF</button>
       <div class="hint">Controller: D-pad to move · ◀ ▶ change a team · Ⓐ select · Ⓧ switch your team or watch · Ⓑ back</div>
@@ -219,6 +233,7 @@
   </div>
 </div>
 
+<div id="netWait" class="netwait"></div>
 <div id="playcall" class="overlay">
   <div class="panel">
     <div id="pcHead"></div>
@@ -652,10 +667,14 @@ function unitOvr(t, side){
 
 // ================================================================== settings
 const SKEY = 'gridironSaturday.v3';
+const REALRAND = Math.random;
+const NET = {on:false, role:null, me:0, peer:null, conn:null, code:'', f:0, lf:0, inL:{}, inR:{}, delay:4, acc:0, rand:null, stallT:0,
+  pending:{pick:-1, tab:-1}, ck:{}, rck:{}, desync:-1, parts:[], saved:null, send:null, test:false, padPrev:{}, stick:{}};
+const NBTN = ['A','B','X','Y','LB','RBB','START','UP','DOWN','LEFT','RIGHT'];
 let S = null;
 try { S = JSON.parse(localStorage.getItem(SKEY)); } catch(e){}
 if (!S || !Array.isArray(S.league) || S.league.length < 2) S = {league:defaultLeague(), ex:{a:teamIdx('Missouri'), b:teamIdx('Oklahoma'), human:1}, qlen:180, diff:'varsity', season:null, view:'tv'};
-function saveS(){ try { localStorage.setItem(SKEY, JSON.stringify(S)); } catch(e){} }
+function saveS(){ if (NET.on) return; try { localStorage.setItem(SKEY, JSON.stringify(S)); } catch(e){} }
 if ((S.rv || 0) < ROSTER_VER){
   if ((S.rv || 0) < 1) applyRealRosters(S.league);
   if ((S.rv || 0) < 3) applyRealRosters(S.league, n => n !== 'Oklahoma' && n !== 'Missouri');
@@ -695,6 +714,7 @@ if (S && S.ex && S.ex.human === -1) S.ex.human = S.ex.lastHuman === 1 ? 1 : 0;
 const G = {mode:'play', demo:true, paused:false, time:0, party:0, score:[0,0], quarter:1, clock:90, qlen:90, half:1, poss:0, firstRecv:0,
            down:1, toGo:10, los:25, ballY:FW/2, msg:'', sub:'', msgT:0, ot:false, otOver:false, tm:[null,null], tid:[0,1],
            pendingKO:null, ctx:{type:'demo'}};
+const G0 = JSON.stringify(G);                  // a clean game state, for starting an online game identically on both machines
 let HUMAN = -1, P = null;
 // ---- two players on one computer: Player 1 is the home team (team 0), Player 2 the away team (team 1)
 let TWO = false;
@@ -705,7 +725,7 @@ const K2 = [
 const KEYLBL = [{A:'F', B:'G', X:'R', Y:'T', RB:'V', RBB:'V', LB:'C'}, {A:'K', B:'L', X:'J', Y:'I', RB:'O', RBB:'O', LB:'U'}];
 const isHum = t => TWO ? (t === 0 || t === 1) : HUMAN === t;
 const isCPU = t => !TWO && HUMAN >= 0 && t !== HUMAN;
-const btnLbl = (t, b) => INP[t] && INP[t].hasPad ? (b === 'RBB' ? 'RB' : b) : KEYLBL[t][b];
+const btnLbl = (t, b) => INP[t] && INP[t].hasPad ? (b === 'RBB' ? 'RB' : b) : KEYLBL[typeof NET !== 'undefined' && NET.on ? 0 : t][b];
 const pName = t => 'PLAYER ' + (t + 1);
 function hitT(t, ...names){ if (!TWO) return hit(...names); const st = PPP[t]; return names.some(x => st.has(x)); }
 function asTeam(t, fn){
@@ -1112,7 +1132,7 @@ function buildTabs(offense){
   if (!el){ el = document.createElement('div'); el.id = 'pcTabs'; $('pcCards').parentNode.insertBefore(el, $('pcCards')); }
   const tabs = offense ? OFF_TABS : DEF_TABS, cur = offense ? (UI.otab || 'all') : (UI.dtab || 'all');
   el.innerHTML = tabs.map(([k, n]) => '<button class="pctab' + (k === cur ? ' on' : '') + '" data-k="' + k + '">' + n + '</button>').join('') + '<span class="pctip">' + (TWO ? btnLbl(HUMAN, 'RBB') : IN.hasPad ? 'RB' : 'Q / E') + ' · change formation</span>';
-  for (const b of el.querySelectorAll('.pctab')) b.onclick = () => { if (offense) UI.otab = b.dataset.k; else UI.dtab = b.dataset.k; UI.sel = 0; showPlayCall(); };
+  for (const b of el.querySelectorAll('.pctab')) b.onclick = () => { if (NET.on){ NET.pending.tab = tabs.findIndex(x => x[0] === b.dataset.k); return; } if (offense) UI.otab = b.dataset.k; else UI.dtab = b.dataset.k; UI.sel = 0; showPlayCall(); };
 }
 function cycleTab(d){
   const offense = UI.offense, tabs = offense ? OFF_TABS : DEF_TABS, cur = offense ? (UI.otab || 'all') : (UI.dtab || 'all');
@@ -2337,7 +2357,7 @@ function presnapHuman(){
 }
 function hint2(){
   if (G.mode === 'pregame' || G.mode === 'half' || G.post) return 'Ⓐ (F / K) skip';
-  if (G.mode === 'call') return pName(HUMAN) + ' is calling a play · ' + pName(1 - HUMAN) + ', look away';
+  if (G.mode === 'call') return NET.on ? (HUMAN === NET.me ? 'Call your play' : 'Waiting for ' + G.tm[HUMAN].name + ' to call a play') : pName(HUMAN) + ' is calling a play · ' + pName(1 - HUMAN) + ', look away';
   if (!P || G.mode !== 'play') return '';
   const part = t => asTeam(t, () => {
     const k = b => btnLbl(t, b), h = P.human, b = P.ball, car = b && b.state === 'held' ? b.holder : null;
@@ -2347,6 +2367,7 @@ function hint2(){
     if (h && car === h) return k('A') + ' juke · ' + k('X') + ' stiff arm · ' + k('B') + ' spin';
     return k('A') + ' switch · ' + k('B') + ' dive';
   });
+  if (NET.on) return 'You (' + tabbr(NET.me) + '): ' + part(NET.me);
   return 'P1: ' + part(0) + '   |   P2: ' + part(1);
 }
 function drawAtLine(top, side){
@@ -2503,6 +2524,9 @@ function endPregame(){
 }
 function drawTossPrompt(top){
   const g = G.pg; if (G.mode !== 'pregame' || !g || !g.wait) return;
+  if (NET.on && (g.wait === 'call' ? 1 : g.winner) !== NET.me){ const t = g.wait === 'call' ? 1 : g.winner, msg = 'Waiting for ' + G.tm[t].name + (g.wait === 'call' ? ' to call the toss…' : ' to choose…');
+    ctx.save(); ctx.font = '900 16px system-ui'; const w = ctx.measureText(msg).width + 40; ctx.fillStyle = 'rgba(10,16,13,.9)'; rrect(VW/2 - w/2, VH - 200, w, 44, 10); ctx.fill();
+    ctx.fillStyle = '#ffd54a'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(msg, VW/2, VH - 178); ctx.restore(); return; }
   {
     const w = 420, h = 100, x = VW/2 - w/2, y = VH - 230;
     const call = g.wait === 'call', A = call ? 'Heads' : 'Receive', B = call ? 'Tails' : 'Defer', pad = IN.hasPad || IN.touch;
@@ -3696,6 +3720,7 @@ function startDemo(){
   resetGame(); G.msgT = 0; nextCall();
 }
 function toTitle(sec){
+  if (NET.on || NET.conn || NET.peer) netClose(true);
   setCrowd(false); annStop(); ANN.q = []; bandStop();
   show('over', false); show('pause', false); show('playcall', false); show('title', true);
   setEmu('mouse'); section(sec || 'Main'); startDemo();
@@ -3763,7 +3788,9 @@ function boxHTML(){
   return '<table><tr><th>Team</th><th class="num">Pass</th><th class="num">Rush</th><th class="num">Total</th><th class="num">INT thrown</th></tr>' + rows + '</table>' +
     [0, 1].map(t => '<h3>' + esc(tname(t)) + '</h3>' + leaders(G.stats[t])).join('');
 }
-function show(id, on){ const el = $(id); if (el) el.classList.toggle('show', !!on); }
+function show(id, on){
+  if (id === 'playcall'){ UI.open = !!on; if (NET.on){ const mine = HUMAN === NET.me, el = $(id); if (el) el.classList.toggle('show', !!on && mine); netWaitBox(!!on && !mine); return; } }
+  const el = $(id); if (el) el.classList.toggle('show', !!on); }
 
 // ================================================================== season
 function confTeams(c){ return L().map((t, i) => i).filter(i => (L()[i].conf || 'Independent') === c); }
@@ -4081,6 +4108,9 @@ function initMenus(){
   $('exSwap').addEventListener('click', () => { const a = S.ex.a; S.ex.a = S.ex.b; S.ex.b = a; if (S.ex.human === 0 || S.ex.human === 1) S.ex.human = 1 - S.ex.human; saveS(); refreshEx(); });
   $('ex2').addEventListener('click', () => { if (S.ex.human === 0 || S.ex.human === 1) S.ex.lastHuman = S.ex.human; S.ex.human = 2; saveS(); refreshEx(); });
   $('exW').addEventListener('click', () => { if (S.ex.human === 0 || S.ex.human === 1) S.ex.lastHuman = S.ex.human; S.ex.human = -1; saveS(); refreshEx(); });
+  $('netHost').addEventListener('click', () => netHost());
+  $('netJoin').addEventListener('click', () => netJoin($('netCode').value));
+  $('netCode').addEventListener('keydown', e => { if (e.key === 'Enter') netJoin($('netCode').value); });
   $('exStart').addEventListener('click', () => { if (S.ex.a === S.ex.b){ S.ex.b = (S.ex.a + 1) % L().length; } startExhibition(); });
   $('edTeam').addEventListener('change', e => { G.edTeam = +e.target.value; refreshEditor(); });
   const tm = () => L()[G.edTeam || 0];
@@ -4170,8 +4200,8 @@ function buildCards(offense){
     const s = document.createElement('small');
     s.textContent = item.type === 'fg' && !item.fake ? (Math.round(100 - G.los + 17) + '-yard attempt') : item.desc;
     c.appendChild(cvs); c.appendChild(b); c.appendChild(s);
-    c.addEventListener('click', () => { ensureAudio(); UI.sel = i; choosePlay(); });
-    c.addEventListener('mouseenter', () => { UI.sel = i; markSel(); });
+    c.addEventListener('click', () => { ensureAudio(); if (NET.on){ NET.pending.pick = i; return; } UI.sel = i; choosePlay(); });
+    c.addEventListener('mouseenter', () => { if (NET.on) return; UI.sel = i; markSel(); });
     box.appendChild(c);
   });
 }
@@ -4192,6 +4222,10 @@ function choosePlay(){
     UI.offPick = item; UI.offFlip = UI.flip; UI.flip = false; UI.sel = 0; HUMAN = 1 - G.poss;
     showPlayCall(); return;
   }
+  if (TWO && !UI.offense && !UI.offPick){                 // the offense hasn't called a play yet: it goes first
+    console.warn('[2p] defense call without an offense call', JSON.stringify({mode:UI.mode, H:HUMAN, poss:G.poss, q:G.quarter, clock:G.clock, item:item.name, open:UI.open, tryT:G.tryTeam}));
+    HUMAN = G.poss; UI.sel = 0; showPlayCall(); return;
+  }
   const op = TWO ? (UI.offense ? item : UI.offPick) : UI.offense ? item : cpuOffCall();
   if (TWO) HUMAN = G.poss;
   if (TWO && op.fake) setupPlay(op.type === 'punt' ? FAKE_PUNT : FAKE_FG, op.type === 'punt' ? DEF_PUNTRET : DEF_FGBLOCK, false);
@@ -4206,7 +4240,7 @@ function choosePlay(){
 }
 function callNav(){
   let cols = 4;
-  try { const g = getComputedStyle($('pcCards')).gridTemplateColumns; const n = (g || '').split(' ').filter(Boolean).length; if (n) cols = n; } catch(e){}
+  if (!NET.on) try { const g = getComputedStyle($('pcCards')).gridTemplateColumns; const n = (g || '').split(' ').filter(Boolean).length; if (n) cols = n; } catch(e){}
   const n = UI.list.length, old = UI.sel;
   if (hit('LEFT','ArrowLeft','KeyA')) UI.sel = (UI.sel - 1 + n) % n;
   if (hit('RIGHT','ArrowRight','KeyD')) UI.sel = (UI.sel + 1) % n;
@@ -4439,6 +4473,7 @@ function pollInput2(){
   for (const c of [...kp]) if (c !== 'Escape' && c !== 'KeyP') kp.delete(c);   // every other key belongs to one of the two players
 }
 function pollInput(){
+  if (NET.on) return;
   if (TWO && !$('title').classList.contains('show')) return pollInput2();
   pp = new Set();
   let gp = null;
@@ -4534,7 +4569,10 @@ function handleGlobal(){
   if (!G.demo && hit('START','Escape','KeyP')){ G.paused = true; annPause(true); $('pauseBox').innerHTML = boxHTML(); show('pause', true); return; }
   if (!G.demo && hit('BACK','KeyV')){ S.view = (S.view || 'tv') === 'tv' ? 'top' : 'tv'; saveS(); }
   if (hit('LB','KeyR') && canReplay()){ startReplay(); return; }
-  if (G.mode === 'call'){ if (TWO) asTeam(HUMAN, callNav); else callNav(); }
+  if (G.mode === 'call'){
+    if (TWO){ const q = pp, i = Object.assign({}, IN); pp = PPP[HUMAN]; Object.assign(IN, INP[HUMAN]);       // only the player making the call steers the menu (and HUMAN may change inside)
+      try { callNav(); } finally { pp = q; Object.assign(IN, i); } }
+    else callNav(); }
 }
 
 // ================================================================== sound
@@ -5310,7 +5348,7 @@ function drawTV(top, bottom, H){
       drawBall(PX(b.x, by), PY(by) - lift, sb*1.1, b.to ? (b.to.x >= b.from.x ? -0.35 : Math.PI + 0.35) : G.time*9, G.time*18);
     }
     // pass-target badges and controlled-player label
-    if (HUMAN === P.off && P.qb && b.state === 'held' && b.holder === P.qb && P.qb.human && !isRunPhase() && P.phase !== 'dead'){
+    if (HUMAN === P.off && (!NET.on || P.off === NET.me) && P.qb && b.state === 'held' && b.holder === P.qb && P.qb.human && !isRunPhase() && P.phase !== 'dead'){
       for (const role in BADGE){
         const r = byRole(P.off, role); if (!r || !r.elig) continue;
         if (pulseFlicker()) continue;                       // a loud road crowd: the buttons flicker
@@ -5917,7 +5955,7 @@ function drawScene(){
       const lift = b.h*sc*0.45, grow = 1 + Math.min(0.6, b.h*0.025);
       drawBall(X(b.x), Y(b.y) - lift, sc*grow, b.to ? Math.atan2(b.to.y - b.from.y, b.to.x - b.from.x) : G.time*9, G.time*18);
     }
-    if (HUMAN === P.off && P.qb && b.state === 'held' && b.holder === P.qb && P.qb.human && !isRunPhase() && P.phase !== 'dead'){
+    if (HUMAN === P.off && (!NET.on || P.off === NET.me) && P.qb && b.state === 'held' && b.holder === P.qb && P.qb.human && !isRunPhase() && P.phase !== 'dead'){
       for (const role in BADGE){
         const r = byRole(P.off, role); if (!r || !r.elig) continue;
         if (pulseFlicker()) continue;                       // a loud road crowd: the buttons flicker
@@ -5952,7 +5990,8 @@ function drawScene(){
   drawLower(top, H);
   drawCoachCam(top);
   drawPulse(top);
-  if (TWO){ asTeam(P ? P.off : 0, () => drawAtLine(top, -1)); asTeam(P ? P.def : 1, () => drawAtLine(top, 1)); } else drawAtLine(top);
+  if (NET.on) asTeam(NET.me, () => drawAtLine(top, 0));
+  else if (TWO){ asTeam(P ? P.off : 0, () => drawAtLine(top, -1)); asTeam(P ? P.def : 1, () => drawAtLine(top, 1)); } else drawAtLine(top);
   drawTossPrompt(top);
   drawHUD(top);
   drawHalfStats(top); drawHalfHint();
@@ -6157,12 +6196,11 @@ function step(dt){
   if (!G.paused && G.mode === 'half') updateHalf(dt);
   if (!G.paused && G.mode === 'pregame') updatePregame(dt);
   if (G.post && !G.replay) updatePostgame(dt);
-  updateLower(dt); updateCoach(dt); updatePulse(dt); updatePlayClock(dt); bandCadenceTick(dt);
+  updateLower(dt); updateCoach(dt); updatePulse(dt); updatePlayClock(dt); withReal(() => bandCadenceTick(dt));
   if (!G.paused && P && G.tm && G.tm[0]){ try { updateRefs(dt); updateFlags(dt); updateCrew(dt); } catch(e){ if (window.__NO_LOOP__) throw e; } }
   if (G.msgT > 0) G.msgT -= dt;
   G.time = (G.time || 0) + dt;
-  annTick(dt);
-  updateFX(dt);
+  withReal(() => { annTick(dt); updateFX(dt); });
   kp.clear();
 }
 // ---- graphics: Auto starts at up to ~1600 pixels wide and steps the render scale down (then drops the extra
@@ -6187,14 +6225,202 @@ function autoGfx(dt){
     if (G.fastT > 6){ G.fastT = 0; if (RS < gfxCap()) setRS(Math.min(gfxCap(), RS*1.12)); }
   } else { G.slowT = 0; G.fastT = 0; }
 }
+// ================================================================== online play: two computers, one game
+// Lockstep: both computers run the very same game. Each frame, each side sends its buttons to the other; a frame is
+// played only when both sides' buttons for it have arrived, and the game's random numbers come from a shared seed,
+// so both screens stay identical. The host plays the home team, the guest the away team.
+function seededRand(seed){ let a = seed >>> 0 || 1; return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0)/4294967296; }; }
+function withReal(fn){ if (!NET.on) return fn(); const r = Math.random; Math.random = REALRAND; try { return fn(); } finally { Math.random = r; } }
+const realWrap = fn => function(...a){ return withReal(() => fn.apply(this, a)); };
+function netStatus(html){ const el = $('netStatus'); if (el) el.innerHTML = html; }
+function netWaitBox(on){ const el = $('netWait'); if (!el) return; el.classList.toggle('show', on); if (on) el.textContent = 'Waiting for ' + (G.tm[HUMAN] ? G.tm[HUMAN].name : 'your opponent') + ' to call a play…'; }
+function netSend(m){ try { if (NET.send) NET.send(m); else if (NET.conn && NET.conn.open) NET.conn.send(m); } catch(e){} }
+function loadPeer(){
+  return new Promise((res, rej) => {
+    if (window.Peer) return res();
+    const add = (src, next) => { const sc = document.createElement('script'); sc.src = src; sc.onload = () => res(); sc.onerror = next; document.head.appendChild(sc); };
+    add('https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js', () => add('https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js', () => rej(new Error('blocked'))));
+  });
+}
+const PEER_OPTS = {config:{iceServers:[{urls:'stun:stun.l.google.com:19302'}, {urls:'stun:stun1.l.google.com:19302'}]}};
+function netClose(quiet){
+  const was = NET.on;
+  if (NET.conn || NET.send) netSend({t:'bye'});
+  try { NET.conn && NET.conn.close(); } catch(e){} try { NET.peer && NET.peer.destroy(); } catch(e){}
+  NET.conn = null; NET.peer = null; NET.on = false; NET.role = null; Math.random = REALRAND;
+  if (NET.saved){ Object.assign(S, NET.saved); NET.saved = null; }
+  if (was){ TWO = false; show('netWait', false); }
+}
+function netConnErr(e){
+  const msg = String((e && (e.type || e.message)) || e);
+  if (/unavailable-id/.test(msg) && NET.role === 'host'){ netHost(); return; }
+  netStatus(/peer-unavailable/.test(msg) ? 'No game with that code. Check the code and try again.' : /network|server|socket|blocked/.test(msg)
+    ? 'Could not reach the online service. This network may block it — try another network.' : 'Connection problem: ' + esc(msg));
+}
+async function netHost(){
+  netClose(true); NET.role = 'host';
+  netStatus('Starting…');
+  try { await loadPeer(); } catch(e){ netStatus('Could not load the online service. This network may block it.'); return; }
+  const code = Array.from({length:4}, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.floor(Math.random()*24)]).join('');
+  NET.code = code;
+  const peer = new Peer('gridsat-' + code.toLowerCase(), PEER_OPTS); NET.peer = peer;
+  peer.on('open', () => netStatus('Your game code: <b>' + code + '</b><br>Tell the other player to type it in and press Join. You are ' + esc(L()[S.ex.a].name) + ' (home).'));
+  peer.on('error', netConnErr);
+  peer.on('connection', conn => {
+    if (NET.conn){ conn.close(); return; }
+    NET.conn = conn; netWire(conn);
+    conn.on('open', () => { netStatus('Connected! Sending the game…'); netSendCfg(); });
+  });
+}
+async function netJoin(raw){
+  const code = String(raw || '').trim().toUpperCase(); if (code.length !== 4){ netStatus('Type the 4-letter code from the host.'); return; }
+  netClose(true); NET.role = 'guest'; netStatus('Connecting…');
+  try { await loadPeer(); } catch(e){ netStatus('Could not load the online service. This network may block it.'); return; }
+  const peer = new Peer(PEER_OPTS); NET.peer = peer;
+  peer.on('error', netConnErr);
+  peer.on('open', () => {
+    const conn = peer.connect('gridsat-' + code.toLowerCase(), {reliable:true, serialization:'json'}); NET.conn = conn; netWire(conn);
+    conn.on('open', () => netStatus('Connected! Getting the game from the host…'));
+  });
+}
+function netWire(conn){
+  conn.on('data', m => netRecv(m));
+  conn.on('close', () => netLost());
+  conn.on('error', () => netLost());
+}
+function netLost(){
+  if (!NET.conn && !NET.send) return;
+  const was = NET.on; NET.conn = null; NET.send = null;
+  if (was){ netClose(true); toTitle('Ex'); setTimeout(() => netStatus('The other player left the game.'), 50); }
+  else netStatus('The connection closed.');
+}
+function netSendCfg(){
+  const cfg = JSON.stringify({league:S.league, a:S.ex.a, b:S.ex.b, qlen:S.qlen, diff:S.diff, weather:S.weather, penalties:S.penalties, seed:(Math.random()*4294967296) >>> 0});
+  const n = Math.ceil(cfg.length/16000);
+  for (let i = 0; i < n; i++) netSend({t:'cfg', i, n, s:cfg.slice(i*16000, (i + 1)*16000)});
+  NET.cfgOut = cfg;
+}
+function netRecv(m){
+  if (!m || !m.t) return;
+  if (m.t === 'in'){ for (let i = 0; i < m.a.length; i++) NET.inR[m.f + i] = m.a[i]; return; }
+  if (m.t === 'ck'){ NET.rck[m.f] = m.h; if (NET.ck[m.f] !== undefined && NET.ck[m.f] !== m.h && NET.desync < 0){ NET.desync = m.f; console.warn('[net] out of sync at frame', m.f); } return; }
+  if (m.t === 'cfg'){ NET.parts[m.i] = m.s; if (NET.parts.filter(x => x !== undefined).length === m.n){ const cfg = JSON.parse(NET.parts.join('')); NET.parts = []; NET.cfgIn = cfg; netSend({t:'ready'}); netStatus('Ready! Starting…'); } return; }
+  if (m.t === 'ready' && NET.role === 'host'){ netSend({t:'go'}); netStart(JSON.parse(NET.cfgOut), 0); return; }
+  if (m.t === 'go' && NET.role === 'guest'){ netStart(NET.cfgIn, 1); return; }
+  if (m.t === 'bye'){ netLost(); return; }
+}
+function netStart(cfg, me){
+  NET.saved = {league:S.league, qlen:S.qlen, diff:S.diff, weather:S.weather, penalties:S.penalties};
+  S.league = cfg.league; S.qlen = cfg.qlen; S.diff = cfg.diff; S.weather = cfg.weather; S.penalties = cfg.penalties;
+  // start both machines from exactly the same state
+  P = null; for (const k of Object.keys(G)) delete G[k]; Object.assign(G, JSON.parse(G0));
+  Object.assign(UI, {list:[], sel:0, offense:true, flip:false, mode:'play', otab:'all', dtab:'all', offPick:null, offFlip:false, open:false});
+  FX.length = 0; CONF.length = 0; WX.length = 0; dtLast = 0;
+  NET.me = me; NET.on = true; NET.f = 0; NET.lf = 0; NET.inL = {}; NET.inR = {}; NET.ck = {}; NET.rck = {}; NET.desync = -1; NET.acc = 0; NET.stallT = 0;
+  NET.pending = {pick:-1, tab:-1};
+  for (let f = 0; f < NET.delay; f++){ NET.inL[f] = [0, 0, 0, 0, -1, -1]; NET.inR[f] = [0, 0, 0, 0, -1, -1]; }
+  NET.rand = seededRand(cfg.seed);
+  for (const k in kd) kd[k] = false; kp.clear();
+  Math.random = NET.rand;
+  try { beginGame(cfg.a, cfg.b, 2, {type:'ex', net:true}); } finally { Math.random = REALRAND; }
+  flash('ONLINE GAME', 'You are ' + G.tm[me].name + (me ? ' (away)' : ' (home)'), 4);
+}
+// your buttons this frame, from the keyboard (either side), the first controller, or the touch screen
+function netPoll(){
+  let gp = null; try { for (const g of (navigator.getGamepads ? navigator.getGamepads() : [])) if (g && g.connected !== false){ gp = g; break; } } catch(e){}
+  const st = new Set(), now = performance.now(); let mx = 0, my = 0, spr = false, lob = false;
+  if (gp){
+    const B = i => !!(gp.buttons[i] && gp.buttons[i].pressed);
+    const names = {0:'A',1:'B',2:'X',3:'Y',4:'LB',5:'RBB',8:'BACK',9:'START',12:'UP',13:'DOWN',14:'LEFT',15:'RIGHT'};
+    for (const k in names){ const on = B(+k); if (on && !NET.padPrev[k]) st.add(names[k]); NET.padPrev[k] = on; }
+    let ax = gp.axes[0] || 0, ay = gp.axes[1] || 0; const m = Math.hypot(ax, ay);
+    if (m < 0.22){ ax = 0; ay = 0; } else if (m > 1){ ax /= m; ay /= m; }
+    mx += ax; my += ay; if (B(12)) my -= 1; if (B(13)) my += 1; if (B(14)) mx -= 1; if (B(15)) mx += 1;
+    const rt = gp.buttons[7]; spr = !!(rt && (rt.pressed || rt.value > 0.3)); lob = B(4);
+    for (const [n, on] of [['UP', ay < -0.6], ['DOWN', ay > 0.6], ['LEFT', ax < -0.6], ['RIGHT', ax > 0.6]]){
+      if (on){ if (!NET.stick[n] || now - NET.stick[n] > 280){ st.add(n); NET.stick[n] = now; } } else NET.stick[n] = 0; }
+  }
+  for (const K of K2){
+    for (const c in K.move){ if (kd[c]){ mx += K.move[c][0]; my += K.move[c][1]; }
+      if (kp.has(c)){ const [vx, vy] = K.move[c]; st.add(vx < 0 ? 'LEFT' : vx > 0 ? 'RIGHT' : vy < 0 ? 'UP' : 'DOWN'); } }
+    for (const c in K.btn) if (kp.has(c)) st.add(K.btn[c]);
+    if (K.spr.some(c => kd[c])) spr = true; if (kd[K.lob]) lob = true;
+  }
+  if (kp.has('Escape') || kp.has('KeyP')) st.add('START');
+  if (TOUCH.active){
+    for (const n of TOUCH.press) st.add(n); TOUCH.press.clear();
+    if (TOUCH.stick){ mx += TOUCH.stick.dx; my += TOUCH.stick.dy; }
+    spr = spr || !!TOUCH.held.SPR; lob = lob || !!TOUCH.held.LOB;
+    if (TOUCH.throwTo){ const bg = BADGE[TOUCH.throwTo.role]; if (bg) st.add(bg.pad === 'RB' ? 'RBB' : bg.pad); TOUCH.throwTo = null; }
+  }
+  if (st.has('BACK') || kp.has('KeyV') && false){ S.view = (S.view || 'tv') === 'tv' ? 'top' : 'tv'; }       // the camera is yours alone
+  const m = Math.hypot(mx, my); if (m > 1){ mx /= m; my /= m; }
+  let bits = 0; NBTN.forEach((n, i) => { if (st.has(n)) bits |= 1 << i; });
+  const rec = [Math.round(mx*100), Math.round(my*100), (spr ? 1 : 0) | (lob ? 2 : 0) | (gp ? 4 : 0), bits, NET.pending.pick, NET.pending.tab];
+  NET.pending.pick = -1; NET.pending.tab = -1; kp.clear();
+  return rec;
+}
+function netApply(t, rec){
+  const I = INP[t]; I.mx = rec[0]/100; I.my = rec[1]/100; I.sprint = !!(rec[2] & 1); I.lob = !!(rec[2] & 2); I.hasPad = !!(rec[2] & 4); I.touch = false;
+  const st = PPP[t] = new Set(); NBTN.forEach((n, i) => { if (rec[3] & (1 << i)) st.add(n); });
+}
+function netHash(){
+  let h = 2166136261; const add = v => { const s2 = String(v); for (let i = 0; i < s2.length; i++){ h ^= s2.charCodeAt(i); h = Math.imul(h, 16777619); } };
+  add(G.mode); add(G.score.join()); add((G.clock || 0).toFixed(3)); add((G.los || 0).toFixed(2)); add(G.down); add(G.poss); add(HUMAN);
+  if (P){ add(P.phase); for (const p of P.players) add(p.x.toFixed(2) + p.y.toFixed(2)); if (P.ball) add((P.ball.x || 0).toFixed(2)); }
+  return h >>> 0;
+}
+function netSimFrame(f){
+  const L0 = NET.inL[f], R0 = NET.inR[f], recs = NET.me === 0 ? [L0, R0] : [R0, L0];
+  netApply(0, recs[0]); netApply(1, recs[1]);
+  pp = new Set([...PPP[0], ...PPP[1]]); kp.clear();
+  Object.assign(IN, {mx:0, my:0, sprint:false, lob:false, hasPad:INP[NET.me].hasPad, touch:TOUCH.active});
+  Math.random = NET.rand;
+  try {
+    for (const t of [0, 1]){
+      const r = recs[t];
+      if (r[5] >= 0 && UI.open && UI.mode === 'play' && HUMAN === t && G.mode === 'call'){ const tabs = UI.offense ? OFF_TABS : DEF_TABS; if (tabs[r[5]]){ if (UI.offense) UI.otab = tabs[r[5]][0]; else UI.dtab = tabs[r[5]][0]; UI.sel = 0; showPlayCall(); } }
+      if (r[4] >= 0 && UI.open && HUMAN === t && UI.list[r[4]]){ UI.sel = r[4]; choosePlay(); }
+    }
+    step(1/60);
+  } finally { Math.random = REALRAND; }
+  if (f % 30 === 0){ const h = netHash(); NET.ck[f] = h; netSend({t:'ck', f, h}); if (NET.rck[f] !== undefined && NET.rck[f] !== h && NET.desync < 0){ NET.desync = f; console.warn('[net] out of sync at frame', f); } }
+}
+function netTick(dt){                 // (inputs never run more than a few frames ahead of the shared game, so the lag can't grow)
+  NET.acc = Math.min(NET.acc + dt, 0.25);
+  const out = [], f0 = NET.lf + NET.delay;
+  while (NET.acc >= 1/60 && out.length < 8 && NET.lf - NET.f < 8){ NET.acc -= 1/60; const rec = netPoll(); NET.inL[NET.lf + NET.delay] = rec; out.push(rec); NET.lf++; }
+  if (out.length) netSend({t:'in', f:f0, a:out});
+  let n = 0;
+  while (n < 10 && NET.on && NET.inL[NET.f] && NET.inR[NET.f]){ const f = NET.f; netSimFrame(f); delete NET.inL[f]; delete NET.inR[f]; delete NET.ck[f - 300]; delete NET.rck[f - 300]; NET.f = f + 1; n++; }
+  NET.stallT = n ? 0 : NET.stallT + dt;
+}
+function drawNet(){
+  if (!NET.on) return;
+  const msg = NET.desync >= 0 ? 'The two screens got out of sync — quit and start a new online game' : NET.stallT > 0.4 ? 'Waiting for the other player…' : '';
+  if (!msg) return;
+  ctx.save(); ctx.font = '800 15px system-ui'; const w = ctx.measureText(msg).width + 30;
+  ctx.fillStyle = 'rgba(10,16,13,.88)'; rrect(VW/2 - w/2, 70, w, 34, 9); ctx.fill(); ctx.fillStyle = NET.desync >= 0 ? '#ff8a80' : '#ffd54a';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(msg, VW/2, 87); ctx.restore();
+}
+// test hook: two pages wired together by the test harness instead of the internet
+window.__netTest = {
+  host(send){ NET.role = 'host'; NET.send = send; NET.conn = null; netSendCfg(); },
+  guest(send){ NET.role = 'guest'; NET.send = send; NET.conn = null; },
+  recv(m){ netRecv(m); }, recvMany(a){ for (const m of a) netRecv(m); }, get NET(){ return NET; }, hash:netHash,
+};
 function frame(ts){
   const dt = last ? Math.min(0.05, (ts - last)/1000) : 0.016; last = ts;
   G.fps = (G.fps || 0.016)*0.97 + dt*0.03;
   autoGfx(dt);
-  step(dt); draw();
+  if (NET.on) netTick(dt); else step(dt);
+  draw(); if (NET.on) drawNet();
   if (TOUCH.active){ touchShow(); touchLabels(); }
   requestAnimationFrame(frame);
 }
+whistle = realWrap(whistle); swell = realWrap(swell); roar = realWrap(roar); groan = realWrap(groan); hitSound = realWrap(hitSound); beep = realWrap(beep);
+bandPlay = realWrap(bandPlay); bandStop = realWrap(bandStop); bandPrepare = realWrap(bandPrepare); crowdSituation = realWrap(crowdSituation);
+startCrowd = realWrap(startCrowd); setCrowd = realWrap(setCrowd); crowdBase = realWrap(crowdBase); annNext = realWrap(annNext); annStop = realWrap(annStop);
 initMenus();
 try { touchSetup(); } catch(e){}
 applyGfx();
