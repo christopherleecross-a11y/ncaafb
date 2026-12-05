@@ -3090,7 +3090,16 @@ function endPlay(kind, why, tackler){
   P.phase = 'dead'; P.deadT = kind === 'td' ? 2.2 : 1.5;
   if (kind === 'inc' || !car){ P.result = {kind:'inc'}; flash('Incomplete', why || '', 1.4); }
   else {
-    P.result = {kind, team:car.team, x:car.x, y:car.y, by:car, tackler};
+    // the ball is spotted where it ends up: a runner going down forward carries it about a yard past his feet
+    // (a backward fall keeps his forward progress); stretched over the goal line, it's a touchdown
+    let sx = car.x;
+    if (kind === 'tackle' && !(P.op && P.op.type === 'kneel') && !car.kneel){
+      const c = Math.cos(car.face || 0), fs = Math.abs(c) > 0.3 ? Math.sign(c) : (car.fside || dirOf(car.team));
+      const land = car.x + (car.fallBack ? -fs : fs)*(car.diveT > 0 ? 1.5 : 1.1);
+      if ((land - car.x)*dirOf(car.team) > 0) sx = land;
+      if (ydOf(car.team, sx) >= 100 && ydOf(car.team, car.x) < 100){ kind = 'td'; P.deadT = 2.2; car.fallT = 0.001; say(pick(['He reaches it across the goal line!', 'Stretches the ball over the plane... touchdown!']), 0, 2); }
+    }
+    P.result = {kind, team:car.team, x:sx, y:car.y, by:car, tackler, feetX:car.x};
     if (kind === 'td' && (G.tryTeam === null || G.tryTeam === undefined)) startCeleb(car);
     if (kind === 'tackle' && P.op && P.op.type === 'kneel') car.kneel = true;              // victory formation: he takes a knee
     else if (kind === 'tackle'){ hitSound(); car.fallT = 0.001; if (tackler && Math.random() < 0.75) tackler.fallT = 0.001; }
