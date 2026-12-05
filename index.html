@@ -5141,6 +5141,75 @@ function endZones(){
   if (G.ctx && G.ctx.neutral) return [{team:0, text:h.name.toUpperCase()}, {team:1, text:a.name.toUpperCase()}];
   return [{team:0, text:h.name.toUpperCase()}, {team:0, text:(h.nick || h.name).toUpperCase()}];
 }
+// ---- the kick cam: for field goals and extra points the TV view cuts to the shot from behind the kicker, the way
+// broadcasts do, so you can see the ball go through the uprights (or miss them)
+function kickCamOn(){
+  if (G.replay || G.mode !== 'play' || !P || !P.kick || P.kick.type !== 'fg' || P.kick.blocked || P.blockLive) return false;
+  const k = P.kick;
+  if (P.phase === 'kick') return k.t >= k.kickAt - 0.25 && !(k.meter && k.meter.stage < 2);
+  return P.phase === 'dead' && P.result && P.result.kind === 'fg' && P.deadT > 0.35;
+}
+function drawKickCam(top, bottom, H){
+  const k = P.kick, dir = P.dir, b = P.ball, gx = dir === 1 ? 120 : 0, gl = dir === 1 ? 110 : 10;
+  const cx = k.from.x - dir*10, cy = k.from.y, ch = 2.4, f = H*1.0, hz = top + H*0.5;
+  const P3 = (x, y, h) => { const d = (x - cx)*dir; if (d < 0.4) return null; return [VW/2 - (y - cy)*dir*f/d, hz + (ch - h)*f/d, f/d]; };
+  ctx.save(); ctx.beginPath(); ctx.rect(0, top, VW, H); ctx.clip();
+  // sky and the stands behind the end zone
+  const sky = ctx.createLinearGradient(0, top, 0, hz); const night = G.weather === 'night';
+  sky.addColorStop(0, night ? '#0b1430' : '#6fa8dc'); sky.addColorStop(1, night ? '#1d2b55' : '#cfe3f3');
+  ctx.fillStyle = sky; ctx.fillRect(0, top, VW, hz - top);
+  const back = P3(gx + dir*6, cy, 0), d6 = (gx + dir*6 - cx)*dir, ppy = f/d6;
+  if (back){
+    const yb = back[1], yt = Math.max(top, hz + (ch - 9)*ppy);
+    ctx.fillStyle = shade(TM(0).c1, -0.55); ctx.fillRect(0, yt, VW, yb - yt);
+    const cols = [TM(0).c1, TM(0).c2, '#e8e8e8', shade(TM(0).c1, 0.2), '#3a3f45'];
+    const step = Math.max(3, ppy*0.55); let n = 0;
+    for (let yy = yt + 2; yy < yb - 4; yy += step*1.15) for (let xx = (n++ % 2)*step*0.5; xx < VW; xx += step){
+      ctx.fillStyle = cols[(Math.floor(xx*7.31 + yy*3.17)) % cols.length]; ctx.fillRect(xx, yy, step*0.7, step*0.8); }
+    ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.fillRect(0, yb - ppy*1.2, VW, ppy*1.2);
+  }
+  // the ground and the field
+  const groundTop = back ? back[1] : hz;
+  ctx.fillStyle = '#2e6b34'; ctx.fillRect(0, groundTop, VW, top + H - groundTop);
+  const near = cx + dir*0.5, poly = (pts, col) => { const q = pts.map(p => P3(...p)).filter(Boolean); if (q.length < 3) return; ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(q[0][0], q[0][1]); for (const p of q.slice(1)) ctx.lineTo(p[0], p[1]); ctx.closePath(); ctx.fill(); };
+  for (let x = Math.floor(near/5)*5; dir === 1 ? x < gl : x > gl; x += dir*5){             // mowed stripes
+    const a = dir === 1 ? Math.max(x, near) : Math.min(x, near), c = x + dir*5;
+    if ((c - cx)*dir <= 0.4) continue;
+    poly([[a, 0, 0], [c, 0, 0], [c, FW, 0], [a, FW, 0]], (Math.round(x/5) % 2) ? '#3b8843' : '#4ba253');
+  }
+  const ez = endZones()[dir === 1 ? 1 : 0], ezT = TM(ez.team);
+  poly([[gl, 0, 0], [gx, 0, 0], [gx, FW, 0], [gl, FW, 0]], ezT.c1);
+  const line = (x1, y1, x2, y2, w, col) => { const a = P3(x1, y1, 0), c = P3(x2, y2, 0); if (!a || !c) return; ctx.strokeStyle = col || '#fff'; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(c[0], c[1]); ctx.stroke(); };
+  for (let x = Math.ceil(near/5)*5; dir === 1 ? x <= gl : x >= gl; x += dir*5) if ((x - cx)*dir > 0.6){ const d = (x - cx)*dir; line(x, 0, x, FW, clamp(f*ch*0.13/(d*d), 1, 7)); }
+  line(gx, 0, gx, FW, 2); line(near, 0, gx, 0, 2.5); line(near, FW, gx, FW, 2.5);
+  // end zone lettering, laid flat
+  { const m = P3((gl + gx)/2, FW/2, 0); if (m){ ctx.save(); ctx.translate(m[0], m[1]); ctx.scale(1, 0.18); ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.font = '900 ' + Math.round(m[2]*5) + 'px "Arial Black", system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(ez.text, 0, 0, FW*m[2]*0.85); ctx.restore(); } }
+  // goal posts and the ball, in depth order
+  const yc = FW/2, y1 = yc - 3.08, y2 = yc + 3.08, bar = 3.33, topU = 11.5;
+  const posts = () => {
+    const base = P3(gx + dir*0.8, yc, 0), neck = P3(gx + dir*0.8, yc, bar - 0.6), cb = P3(gx, yc, bar);
+    if (!base || !cb) return;
+    const w = Math.max(2, cb[2]*0.18);
+    ctx.strokeStyle = '#ffd400'; ctx.lineCap = 'round'; ctx.lineWidth = w*1.5;
+    ctx.beginPath(); ctx.moveTo(base[0], base[1]); ctx.lineTo(neck[0], neck[1]); ctx.lineTo(cb[0], cb[1]); ctx.stroke();
+    const a = P3(gx, y1, bar), c = P3(gx, y2, bar), at = P3(gx, y1, topU), ct = P3(gx, y2, topU);
+    ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(c[0], c[1]); ctx.moveTo(a[0], a[1]); ctx.lineTo(at[0], at[1]); ctx.moveTo(c[0], c[1]); ctx.lineTo(ct[0], ct[1]); ctx.stroke();
+    ctx.fillStyle = '#ff6a00'; for (const t of [at, ct]) ctx.fillRect(t[0] - w*0.6, t[1] - w*3, w*1.2, w*3);     // wind streamers
+    ctx.lineCap = 'butt';
+  };
+  const ballBeyond = (b.x - gx)*dir > 0, ballDraw = () => {
+    const sh = P3(b.x, b.y, 0), q = P3(b.x, b.y, Math.max(0, b.h + 0.2)); if (!q) return;
+    if (sh){ ctx.fillStyle = 'rgba(0,0,0,.28)'; ctx.beginPath(); ctx.ellipse(sh[0], sh[1], 0.35*sh[2], 0.08*sh[2], 0, 0, Math.PI*2); ctx.fill(); }
+    if (q[2] < 30){ ctx.fillStyle = 'rgba(255,255,255,.45)'; ctx.beginPath(); ctx.arc(q[0], q[1], Math.max(5, q[2]*0.42), 0, Math.PI*2); ctx.fill(); }   // a halo so a far-off ball stands out against the crowd
+    drawBall(q[0], q[1], q[2]*1.15, Math.PI/2 + Math.sin(G.time*3)*0.15, G.time*16);
+  };
+  if (ballBeyond){ ballDraw(); posts(); } else { posts(); ballDraw(); }
+  // a little line in front: the holder and kicker as dark shapes at the bottom edge
+  ctx.restore();
+  ctx.fillStyle = 'rgba(0,0,0,.55)'; rrect(16, top + 12, 120, 28, 7); ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.font = '800 13px system-ui'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillText(k.pat ? 'EXTRA POINT' : k.dist + '-YD FG', 28, top + 26);
+}
 function drawTV(top, bottom, H){
   const D0 = 34;
   const sN = Math.min(VW/44, H/19.5);           // pixels per yard at the near sideline
@@ -5916,7 +5985,8 @@ function drawScene(){
   if (!G.tm[0]) return;
   if (!turfPat) makeTurf();
   const top = 64, bottom = 26, H = VH - top - bottom;
-  if ((S.view || 'tv') === 'tv' || G.mode === 'half' || G.mode === 'pregame') drawTV(top, bottom, H);
+  if ((S.view || 'tv') === 'tv' && kickCamOn()) drawKickCam(top, bottom, H);
+  else if ((S.view || 'tv') === 'tv' || G.mode === 'half' || G.mode === 'pregame') drawTV(top, bottom, H);
   else {
   const base = Math.max(H/(FW + 11), Math.min(VW/64, H/31));
   // camera: zoom in a touch at the snap, out for kicks, in for touchdowns
