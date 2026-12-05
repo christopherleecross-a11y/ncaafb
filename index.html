@@ -4973,7 +4973,14 @@ function weatherFX(top, H){
 // End zones belong to the stadium, not to whoever is defending them: at a home game both are painted in the
 // home team's colors (school name at one end, nickname at the other); at a neutral site (bowls, playoff, title
 // game) each team has one. They never swap at halftime.
+// home fields painted like the real thing: midfield lettering straight on the grass, end zone lettering and trim, and
+// the name of the field along the sideline
+const FIELD_LOOK = {
+  'Oklahoma':{field:'OWEN FIELD', mid:'OU', midFill:'#841617', midEdge:'#ffffff', ezText:['OKLAHOMA', 'OKLAHOMA'], ezFill:'#ffffff', ezEdge:'#3d0708', ezBorder:'#ffffff', crowd:true},
+};
+const fieldLook = () => !G.ctx || G.ctx.neutral ? null : FIELD_LOOK[TM(0).name] || null;
 function endZones(){
+  { const FL = fieldLook(); if (FL && FL.ezText) return [{team:0, text:FL.ezText[0]}, {team:0, text:FL.ezText[1]}]; }
   const h = TM(0), a = TM(1);
   if (G.ctx && G.ctx.neutral) return [{team:0, text:h.name.toUpperCase()}, {team:1, text:a.name.toUpperCase()}];
   return [{team:0, text:h.name.toUpperCase()}, {team:0, text:(h.nick || h.name).toUpperCase()}];
@@ -5024,7 +5031,8 @@ function drawTV(top, bottom, H){
   sky.addColorStop(0, night ? '#05070f' : '#7fa7c9'); sky.addColorStop(0.35, night ? '#0c1222' : '#a9c3d8'); sky.addColorStop(0.36, '#2a3036'); sky.addColorStop(1, '#3b444b');
   ctx.fillStyle = sky; ctx.fillRect(0, top, VW, farY - top);
   // crowd: a tiered bowl with fans (heads + shirts), aisles and an upper-deck fascia
-  const pal = [home.c1, home.c1, home.c2, shade(home.c1, 0.25), home.c1, away.c1, away.c2, '#e8e8e8', '#4a5560', home.c1, shade(home.c1, -0.2)];
+  const pal = fieldLook() && fieldLook().crowd ? [home.c1, home.c1, home.c1, '#ffffff', '#ffffff', shade(home.c1, 0.2), '#f3efe4', home.c1, away.c1, shade(home.c1, -0.2), '#ffffff']    // a crimson-and-white crowd
+    : [home.c1, home.c1, home.c2, shade(home.c1, 0.25), home.c1, away.c1, away.c2, '#e8e8e8', '#4a5560', home.c1, shade(home.c1, -0.2)];
   const split = !!(G.ctx && G.ctx.split), fanPal = t => { const m = TM(t); return [m.c1, m.c1, m.c2, shade(m.c1, 0.25), m.c1, m.c1, '#e8e8e8', '#4a5560', shade(m.c1, -0.2), m.c2]; };
   const palL = split ? fanPal(0) : pal, palR = split ? fanPal(1) : pal;        // at the Cotton Bowl team 0's fans fill the left half
   const SKINS = ['#f1c9a5', '#d9a47c', '#b07850', '#7a4d32', '#e8b98f', '#5c3a26'];
@@ -5134,7 +5142,7 @@ function drawTV(top, bottom, H){
     quad(-6, 126, -1.8, FW + 6, lg);
   }
   ctx.font = 'bold ' + Math.max(9, 0.8*s(-1)) + 'px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillStyle = 'rgba(255,255,255,.8)'; ctx.fillText(split ? 'COTTON BOWL  ·  DALLAS' : home.name.toUpperCase(), PX(60, -0.95), PY(-0.95));
+  ctx.fillStyle = 'rgba(255,255,255,.8)'; ctx.fillText(split ? 'COTTON BOWL  ·  DALLAS' : (fieldLook() && fieldLook().field) || home.name.toUpperCase(), PX(60, -0.95), PY(-0.95));
   // paint text flat on the turf: d = +1 reads toward the camera (near side), -1 is upside down (far side)
   const paintFlat = (txt, wx, wy, d, size, fill, weight, maxW) => {
     const SC = 10, ox = PX(wx, wy), oy = PY(wy);
@@ -5146,7 +5154,17 @@ function drawTV(top, bottom, H){
     ctx.restore();
   };
   // midfield circle traced point by point so it sits on the ground in perspective
-  if (split){ drawRedRiverMid(PX, PY, s, paintFlat); } else { const st = teamStyle(home), R = 5.4;
+  const FLk = fieldLook();
+  if (split){ drawRedRiverMid(PX, PY, s, paintFlat); }
+  else if (FLk && FLk.mid){                                 // big block letters painted right on the grass
+    const SC = 10, wx = 60, wy = FW/2, ox = PX(wx, wy), oy = PY(wy);
+    const rx = PX(wx + 0.5, wy) - PX(wx - 0.5, wy), ux = PX(wx, wy - 0.5) - PX(wx, wy + 0.5), uy = PY(wy - 0.5) - PY(wy + 0.5);
+    ctx.save(); ctx.transform(rx/SC, 0, -ux/SC, -uy/SC, ox, oy);
+    ctx.font = '900 ' + (9*SC) + 'px "Arial Black", system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+    ctx.lineWidth = 0.9*SC; ctx.strokeStyle = FLk.midEdge; ctx.strokeText(FLk.mid, 0, 0, 15*SC);
+    ctx.fillStyle = FLk.midFill; ctx.fillText(FLk.mid, 0, 0, 15*SC);
+    ctx.restore(); }
+  else { const st = teamStyle(home), R = 5.4;
     const shapePts = k => {
       const pts = [];
       if (st.badge === 'circle') for (let i = 0; i < 56; i++){ const a = i/56*Math.PI*2; pts.push([Math.cos(a)*R*k, Math.sin(a)*R*k]); }
@@ -5165,6 +5183,7 @@ function drawTV(top, bottom, H){
   const EZ = endZones(), leftT = EZ[0].team, rightT = EZ[1].team;
   for (const [z, ex] of [[EZ[0], 0], [EZ[1], 110]]){
     const t = z.team, tm = TM(t); quad(ex, ex + 10, 0, FW, tm.c1);
+    if (FLk && FLk.ezBorder){ ctx.strokeStyle = FLk.ezBorder; ctx.lineWidth = Math.max(1, sN*0.1); const a = ex + 0.8, b2 = ex + 9.2; line(a, 0.8, b2, 0.8); line(a, FW - 0.8, b2, FW - 0.8); line(a, 0.8, a, FW - 0.8); line(b2, 0.8, b2, FW - 0.8); }
     // lettering painted flat on the turf: reads sideline to sideline, letter bottoms toward the goal line
     const txt = z.text, right = ex === 110, xc = ex + 5, SC = 10, rd = right ? 1 : -1;
     const ezs = teamStyle(tm); ctx.font = styleFont(ezs, 5.4*SC); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -5177,7 +5196,9 @@ function drawTV(top, bottom, H){
       const rx = (PX(xc, y + rd*0.5) - PX(xc, y - rd*0.5)), ry = (PY(y + rd*0.5) - PY(y - rd*0.5));
       const ux = (PX(xc + rd*0.5, y) - PX(xc - rd*0.5, y));
       ctx.save(); ctx.transform(rx*kx/SC, ry*kx/SC, -ux/SC, 0, ox, oy);
-      styledText(ch, tm, 5.4*SC);
+      if (FLk && FLk.ezFill){ ctx.font = '900 ' + (5.4*SC) + 'px "Arial Black", system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+        ctx.lineWidth = 0.75*SC; ctx.strokeStyle = FLk.ezEdge; ctx.strokeText(ch, 0, 0); ctx.fillStyle = FLk.ezFill; ctx.fillText(ch, 0, 0); }
+      else styledText(ch, tm, 5.4*SC);
       ctx.restore();
     }
   }
@@ -5800,26 +5821,31 @@ function drawScene(){
   for (let i = 0; i < 20; i++){ ctx.fillStyle = i % 2 ? '#3d8f48' : '#378442'; ctx.fillRect(X(10 + i*5), Y(0), 5*sc + 1, FW*sc); }
   if (turfPat){ try { if (turfPat.setTransform && typeof DOMMatrix !== 'undefined') turfPat.setTransform(new DOMMatrix().translateSelf(X(0), Y(0))); } catch(e){} ctx.fillStyle = turfPat; ctx.fillRect(X(0), Y(0), 120*sc, FW*sc); }
   // midfield logo (home team)
+  const FLt = fieldLook();
+  if (FLt && FLt.mid){ ctx.save(); ctx.font = '900 ' + (9*sc) + 'px "Arial Black", system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+    ctx.lineWidth = 0.9*sc; ctx.strokeStyle = FLt.midEdge; ctx.strokeText(FLt.mid, X(60), Y(FW/2), 15*sc); ctx.fillStyle = FLt.midFill; ctx.fillText(FLt.mid, X(60), Y(FW/2), 15*sc); ctx.restore(); }
+  else {
   ctx.save(); ctx.globalAlpha = 0.9;
   ctx.fillStyle = home.c1; ctx.strokeStyle = home.c2; ctx.lineWidth = 0.45*sc;
   ctx.beginPath(); ctx.arc(X(60), Y(FW/2), 5.2*sc, 0, Math.PI*2); ctx.fill(); ctx.stroke();
   ctx.lineWidth = 0.15*sc; ctx.beginPath(); ctx.arc(X(60), Y(FW/2), 4.3*sc, 0, Math.PI*2); ctx.stroke();
   ctx.fillStyle = home.c2; ctx.font = '900 ' + (3.0*sc) + 'px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillText(tabbr(0), X(60), Y(FW/2) + 0.15*sc, 8*sc);
-  ctx.restore();
+  ctx.restore(); }
   // end zones
   const EZ = endZones();
   for (const [z, ex] of [[EZ[0], 0], [EZ[1], 110]]){
     const t = z.team, tm = TM(t);
     ctx.fillStyle = tm.c1; ctx.fillRect(X(ex), Y(0), 10*sc, FW*sc);
     ctx.save(); ctx.beginPath(); ctx.rect(X(ex), Y(0), 10*sc, FW*sc); ctx.clip();
-    ctx.strokeStyle = tm.c2; ctx.globalAlpha = 0.13; ctx.lineWidth = 0.6*sc;
-    for (let k = -12; k < FW + 12; k += 2.2){ ctx.beginPath(); ctx.moveTo(X(ex), Y(k)); ctx.lineTo(X(ex + 10), Y(k + 10)); ctx.stroke(); }
+    if (!(FLt && FLt.ezBorder)){ ctx.strokeStyle = tm.c2; ctx.globalAlpha = 0.13; ctx.lineWidth = 0.6*sc;
+    for (let k = -12; k < FW + 12; k += 2.2){ ctx.beginPath(); ctx.moveTo(X(ex), Y(k)); ctx.lineTo(X(ex + 10), Y(k + 10)); ctx.stroke(); } }
+    else { ctx.strokeStyle = FLt.ezBorder; ctx.lineWidth = 0.2*sc; ctx.strokeRect(X(ex + 0.8), Y(0.8), 8.4*sc, (FW - 1.6)*sc); }
     ctx.restore();
     ctx.save(); ctx.translate(X(ex + 5), Y(FW/2)); ctx.rotate(ex === 0 ? -Math.PI/2 : Math.PI/2);
     ctx.font = '900 ' + (4.4*sc) + 'px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.lineWidth = 0.35*sc; ctx.strokeStyle = shade(tm.c1, -0.45); ctx.strokeText(z.text, 0, 0, FW*sc*0.9);
-    ctx.fillStyle = tm.c2; ctx.fillText(z.text, 0, 0, FW*sc*0.9);
+    ctx.lineWidth = 0.35*sc; ctx.strokeStyle = FLt && FLt.ezEdge || shade(tm.c1, -0.45); ctx.strokeText(z.text, 0, 0, FW*sc*0.9);
+    ctx.fillStyle = FLt && FLt.ezFill || tm.c2; ctx.fillText(z.text, 0, 0, FW*sc*0.9);
     ctx.restore();
   }
   if (G.weather === 'snow'){ ctx.fillStyle = 'rgba(245,248,255,.42)'; ctx.fillRect(X(-1), Y(-1.2), 122*sc, (FW + 2.4)*sc); }
