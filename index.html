@@ -1275,7 +1275,9 @@ function setupFG(){
   const place = {LT:[-0.8,-4],LG:[-0.8,-2],C:[-0.8,0],RG:[-0.8,2],RT:[-0.8,4],TE:[-1,6],WR3:[-1,-6],QB:[-7,0]};
   for (const role in place) P.players.push(mk(role, role, off, 'O', P.rel(...place[role])));
   const kicker = mk('K', 'K', off, 'O', P.rel(-9.5, -1.2)); P.players.push(kicker);
-  for (const role in DEF_FORM){ const [fx, fy] = DEF_FORM[role]; P.players.push(mk(role, role, def, 'D', P.rel(Math.min(fx, 6), fy*0.6))); }
+  const EDGE = {LB1:[1, -7.6], LB3:[1, 7.6]};
+  for (const role in DEF_FORM){ const [fx, fy] = DEF_FORM[role], e = EDGE[role]; const p = mk(role, role, def, 'D', e ? P.rel(e[0], e[1]) : P.rel(Math.min(fx, 6), fy*0.6));
+    if (['DE1','DT1','DT2','DE2','LB1','LB3'].includes(role)) p.rush = true; P.players.push(p); }
   const r = TM(off).roster.K, dist = Math.round(100 - G.los + 17);
   const eff = dist - (r.kpw - 75)*0.3 + W().kick;
   const good = Math.random() < clamp(0.99 - Math.max(0, eff-22)*0.018, 0.03, 0.99);
@@ -1284,6 +1286,9 @@ function setupFG(){
     to:{x: P.dir === 1 ? 120 : 0, y: FW/2}, T:(1.2 + dist*0.012)/FG_CROSS, peak:6 + dist*0.08, kr:r});
   fgPath(P.kick, FW/2 + (good ? rand(-2,2) : (Math.random()<0.5?-1:1)*rand(3.8,6.5)));
   if (isHum(off)) P.kick.meter = {stage:0, t:0, cur:0};
+  // the rush: a human defender gets the edge man; the computer now and then gets a tackle clean through the middle
+  if (isHum(def)) setHuman(byRole(def, 'LB3'));
+  if (!isHum(def) && Math.random() < (G.patNow ? 0.02 : 0.03 + Math.max(0, dist - 40)*0.002)){ const t = byRole(def, Math.random() < 0.5 ? 'DT1' : 'DT2'); if (t) t.through = true; }
 }
 const KO_KICK = ['LB1','LB2','LB3','SS','FS','CB1','CB2','WR3','TE','DE1'];
 const KO_RECV = ['WR1','WR2','WR3','TE','LB1','LB2','LB3','SS','FS','DE2'];
@@ -1307,7 +1312,7 @@ function setupKickoff(kTeam, fromYd, onside){
 function startKick(k){
   k.t = 0; k.done = false;
   // field goals, extra points and punts start with a snap: center to holder (or punter), then the kick
-  if (k.type === 'fg'){ k.snapT = 0.32; k.kickAt = 0.95; }
+  if (k.type === 'fg'){ k.snapT = 0.36; k.kickAt = 1.2; }          // about 1.3 seconds snap to kick, like the real thing
   else if (k.type === 'punt'){ k.snapT = 0.5; k.kickAt = 0.95; }
   else k.kickAt = 0.6;
   P.kick = k; P.isKick = true; P.ret = k.ret || null;
@@ -1316,6 +1321,14 @@ function startKick(k){
   if (isHum(P.def) && k.ret) setHuman(k.ret);
   if (isHum(P.off) && (k.type === 'fg' || k.type === 'punt')) setHuman(k.kicker);
   else if (isHum(P.off)){ const c = P.players.filter(p => p.team === P.off && p.role !== 'K' && p.role !== 'P'); setHuman(c[Math.floor(c.length/2)]); }
+}
+function blockKick(k, p){
+  const b = P.ball, dir = P.dir;
+  k.blocked = true; k.good = false; k.short = false; k.bh0 = b.h; k.blocker = p;
+  k.from = {x:b.x, y:b.y}; k.to = {x:b.x - dir*rand(3, 11), y:clamp(b.y + rand(-9, 9), 2, FW - 2)}; k.T = rand(0.7, 1.1); k.peak = rand(1.2, 3); k.t = k.kickAt;
+  hitSound(); flash('BLOCKED!', p.name + ' · ' + tname(p.team), 1.8); try { fans(p.team, 0.9); } catch(e){}
+  say(pick(['Blocked! ' + p.name + ' gets a hand on it!', 'It is blocked! ' + p.name + ' came through clean!', 'Got a piece of it, the kick is blocked!']), 0, 2);
+  if (p.human){ p.diveT = 0; p.stunT = 0.5; }
 }
 function updateKick(dt){
   const k = P.kick;
@@ -1338,7 +1351,7 @@ function updateKick(dt){
   }
   k.t += dt;
   const b = P.ball, dir = P.dir, KA = k.kickAt || 0.6, placed = k.type === 'fg';
-  const s = clamp((k.t - KA)/k.T, 0, 1), h0 = placed ? -0.85 : 0;
+  const s = clamp((k.t - KA)/k.T, 0, 1), h0 = k.blocked ? k.bh0 : placed ? -0.85 : 0;
   if (k.t >= KA){ b.x = k.from.x + (k.to.x - k.from.x)*s; b.y = k.from.y + (k.to.y - k.from.y)*s; b.h = 4*k.peak*s*(1-s) + h0*(1 - s); }
   else if (k.snapT){
     if (!k.cpos){ const C = byRole(P.off, 'C'); k.cpos = C ? {x:C.x + dir*0.4, y:C.y} : {x:P.lx, y:P.by}; k.kpos = k.kicker ? {x:k.kicker.x, y:k.kicker.y} : null; if (k.holder) k.holder.kneel = true; }
@@ -1353,9 +1366,31 @@ function updateKick(dt){
     k.kicker.stride += Math.hypot(k.kicker.vx, k.kicker.vy)*dt*1.9; k.kicker.face = dir === 1 ? 0 : Math.PI;
   }
   if (k.kicker && k.t >= KA && !k.swung && k.type !== 'ko'){ k.swung = true; k.kicker.kickT = 0.38; }
+  if (placed && k.t >= KA && !k.blocked && b.h < 3.0){        // a hand on the ball while it is still low: blocked
+    for (const p of P.players){
+      if (p.team !== P.def || !(p.human || p.through)) continue;
+      const d = Math.hypot(p.x - b.x, p.y - b.y), reach = p.diveT > 0 ? 2.1 : 1.1;
+      if (d < reach && !p.missed){ if (!p.human || Math.random() < (p.diveT > 0 ? 0.4 : 0.3)){ blockKick(k, p); break; } p.missed = true; }   // one try: fingertips or not
+    }
+  }
   for (const p of P.players){
     timers(p, dt);
-    if (k.type === 'fg' || k.t < KA){ p.dvx = 0; p.dvy = 0; if (p === k.kicker && placed && k.t < KA) continue; }
+    if (placed){
+      if (p === k.kicker && k.t < KA) continue;
+      p.dvx = 0; p.dvy = 0;
+      if (p.team === P.def && !k.blocked && p.diveT <= 0 && p.stunT <= 0){
+        const bp = {x:k.from.x + dir*1.3, y:k.from.y};
+        if (p.human) humanMove(p, dt);
+        else if (p.rush && k.t > 0.05) goto(p, bp.x, bp.y + (p.through ? 0 : (p.y - bp.y)*0.35), p.through ? 1.12 : 0.9);
+        if ((p.human || p.rush) && !p.through){                 // the line holds: anybody in contact with a blocker barely moves
+          for (const q of P.players){ if (q.team !== P.off || q === k.kicker || q === k.holder) continue; if (Math.hypot(q.x - p.x, q.y - p.y) < 1.05){ p.dvx *= 0.22; p.dvy *= 0.22; break; } }
+        }
+      }
+      if (p.team === P.def && p.diveT > 0){ p.dvx = p.ddx*9; p.dvy = p.ddy*9; }
+      if (p.team === P.off && (p.role === 'TE' || p.role === 'WR3') && k.t > 0.05 && k.t < KA){    // the wings step out to wall off the edge
+        const side = Math.sign(p.y - P.by) || 1; goto(p, P.lx - dir*1.2, P.by + side*6.9, 0.3); }
+    }
+    else if (k.t < KA){ p.dvx = 0; p.dvy = 0; }
     else if (p === k.ret) goto(p, k.to.x, k.to.y, 1);
     else if (p.team === P.off){
       if (p === k.kicker) goto(p, p.x + dir*3, p.y, 0.4);
@@ -1374,7 +1409,7 @@ function updateKick(dt){
       P.phase = 'dead'; P.deadT = 1.5; P.result = {kind:'fg'};
       for (const id of ['U','B']) refSignal(refOf(id), k.good ? 'td' : 'inc', 1.6, true);
       if (k.good && !k.pat) bandPlay(P.off, 'short');
-      flash(k.good ? "IT'S GOOD!" : 'NO GOOD', k.pat ? 'Extra point' : k.dist + '-yard try' + (k.short ? ' · short' : ''), 1.6); 
+      if (!k.blocked) flash(k.good ? "IT'S GOOD!" : 'NO GOOD', k.pat ? 'Extra point' : k.dist + '-yard try' + (k.short ? ' · short' : ''), 1.6); 
       return;
     }
     if (k.onside){
@@ -2362,6 +2397,7 @@ function hint2(){
   const part = t => asTeam(t, () => {
     const k = b => btnLbl(t, b), h = P.human, b = P.ball, car = b && b.state === 'held' ? b.holder : null;
     if (P.phase === 'presnap' && !P.isKick) return t === P.off ? k('A') + ' snap · ' + k('B') + ' hard count · ' + k('LB') + ' audible' : 'creep up, don\'t jump · ' + k('A') + ' switch · ' + k('LB') + ' audible';
+    if (P.phase === 'kick' && P.kick.type === 'fg' && t === P.def) return 'rush the kick · ' + k('B') + ' dive to block';
     if (P.phase === 'kick') return P.kick.meter && P.kick.meter.stage < 2 && t === P.off ? k('A') + ' kick' : t === P.def && P.ret && !P.kick.onside ? k('Y') + (P.fairSig ? ' wave off fair catch' : ' fair catch') : k('A') + ' switch';
     if (h && car === h && (h === P.qb || h === P.passerOK) && t === P.off && !isRunPhase()) return !P.players.some(r => r.team === P.off && r.elig) ? (P.op.read && !P.handed ? k('B') + ' keep it' : 'handing off...') : 'throw: ' + k('X') + ' ' + k('Y') + ' ' + k('B') + ' ' + k('A') + ' ' + k('RB') + ' (receiver badges) · hold ' + k('LB') + ' lob';
     if (h && car === h) return k('A') + ' juke · ' + k('X') + ' stiff arm · ' + k('B') + ' spin';
@@ -3044,6 +3080,8 @@ function updatePlay(dt){
     const kin = () => {
     if (HUMAN >= 0 && P.human && !(P.kick.meter && P.kick.meter.stage < 2) && hit('A','KeyQ') && P.human !== P.ret) switchHuman();
     // the returner decides: wave for a fair catch (or change your mind) while the ball is in the air
+    if (HUMAN >= 0 && HUMAN === P.def && P.kick.type === 'fg' && P.human && !P.kick.blocked && P.human.diveT <= 0 && P.human.stunT <= 0 && hit('B', 'Space')){
+      const h = P.human, b = P.ball, dx = b.x - h.x, dy = b.y - h.y, m = Math.hypot(dx, dy) || 1; h.ddx = dx/m; h.ddy = dy/m; h.diveT = 0.32; h.face = Math.atan2(dy, dx); }
     if (HUMAN >= 0 && HUMAN === P.def && P.ret && !P.kick.onside && (P.kick.type === 'punt' || P.kick.type === 'ko') && hit('Y','KeyF')){ P.fairSig = !P.fairSig; flash(P.fairSig ? 'Fair catch signal' : 'Signal waved off', '', 0.8); beep(P.fairSig ? 880 : 440, 0.06); }
     };
     if (TWO){ asTeam(0, kin); asTeam(1, kin); } else kin();
@@ -6056,6 +6094,7 @@ function hintText(){
   if (P.phase === 'dead' && canReplay()) return (IN.hasPad ? 'LB' : 'R') + ' · instant replay';
   const pad = IN.hasPad || IN.touch, h = P.human, b = P.ball, car = b.state === 'held' ? b.holder : null;
   if (P.phase === 'kick' && HUMAN === P.def && P.ret && !P.kick.onside) return (P.fairSig ? 'FAIR CATCH signaled — ' + (pad ? 'Ⓨ' : 'F') + ' to wave it off' : (pad ? 'Ⓨ' : 'F') + ' signal fair catch · or return it when it lands');
+  if (P.phase === 'kick' && P.kick.type === 'fg' && HUMAN === P.def && P.human) return 'Rush the kick! ' + (pad ? 'Ⓑ' : 'Space') + ' dives to block it · ' + (pad ? 'RT' : 'Shift') + ' sprint';
   if (P.phase === 'kick') return P.human === P.ret ? 'The returner gets under the ball — you take over when it lands' : (pad ? 'Ⓐ switch player · RT sprint' : 'Q switch player · Shift sprint');
   if (h && car === h && h === P.qb && h.team === P.off && !isRunPhase())
     return IN.touch ? 'Tap a receiver to throw to him, or use the buttons · left thumb moves the QB' : pad ? 'Pass: Ⓧ left WR · Ⓨ slot · Ⓑ right WR · Ⓐ RB · RB TE · hold RT bullet · hold LB lob · stick leads' : 'Pass: 1 left WR · 2 slot · 3 right WR · 4 RB · 5 TE · Shift sprint · arrows/WASD move';
