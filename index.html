@@ -2112,7 +2112,7 @@ function adaptOffPick(type){
 // ================================================================== pregame: run-out and coin toss
 function startPregame(){
   if (G.demo){ nextCall(); return; }
-  G.mode = 'pregame'; show('playcall', false);
+  G.mode = 'pregame'; show('playcall', false); G.msgT = 0;
   const mkRun = (t, i, key) => { const p = mk(key, key, t, 'O', {x:0, y:FW/2}); p.bench = true; p.delay = (t ? 3.4 : 0.6) + i*0.09; p.x = t ? 122 : -2; p.y = FW/2 + rand(-2, 2); p.tx = t ? 103 - (i % 5)*3.4 - rand(0, 1.5) : 17 + (i % 5)*3.4 + rand(0, 1.5); p.ty = FW/2 - 12 + Math.floor(i/5)*5.5 + rand(-1, 1); p.vx = 0; p.vy = 0; p.jump = Math.random()*6; return p; };
   const keys = ROSTER_KEYS.filter(k => k !== 'K' && k !== 'P'), run = [];
   keys.forEach((k, i) => run.push(mkRun(0, i, k)));
@@ -2126,7 +2126,19 @@ function mkCapt(t, key, x, dy){ const p = mk(key, key, t, 'O', {x, y:FW/2 + dy})
 function pregameCam(){ const t = G.pg ? G.pg.t : 0; return t < 3.3 ? [20, 1.0] : t < 7 ? [100, 1.0] : [60, 1.45]; }
 function updatePregame(dt){
   const g = G.pg; if (!g) return;
-  if (hit('A', 'Enter', 'Space', 'B', 'START')){ endPregame(); return; }
+  // the coin toss: the visitors call it in the air, and the winner chooses to receive or defer
+  if (g.wait === 'call'){
+    if (hit('A', 'KeyH', 'Enter')) setCall('heads'); else if (hit('B', 'KeyT')) setCall('tails');
+    return;
+  }
+  if (g.wait === 'choose'){
+    if (hit('A', 'KeyR', 'Enter')) chooseToss(false); else if (hit('B', 'KeyD')) chooseToss(true);
+    return;
+  }
+  if (hit('A', 'Enter', 'Space', 'B', 'START')){
+    if (HUMAN >= 0 && !g.decided){ if (g.t < 7.5){ g.t = 7.5; for (const p of g.run){ p.x = p.tx; p.y = p.ty; p.delay = 0; } g.smoke.length = 0; } }
+    else { endPregame(); return; }
+  }
   g.t += dt; const t = g.t;
   for (const p of g.run){
     if (t < p.delay){ p.vx = 0; p.vy = 0; continue; }
@@ -2139,23 +2151,51 @@ function updatePregame(dt){
   for (const s of g.smoke){ s.x += s.vx*dt; s.y += s.vy*dt; s.r += dt*1.6; s.a -= dt*0.28; } g.smoke = g.smoke.filter(s => s.a > 0);
   if (t > 0.5 && !g.said.h){ g.said.h = true; say('Here come the ' + G.tm[0].nick + '!', 0, 1); try { fans(0, 0.9); spawnConfetti(0); G.party = 0; } catch(e){} }
   if (t > 3.6 && !g.said.a){ g.said.a = true; say('And the ' + G.tm[1].nick + ' take the field.', 0); try { fans(1, 0.5); G.party = 0; } catch(e){} }
-  if (t > 7.6 && !g.said.c){ g.said.c = true; say(tname(1) + ' will call it in the air... ' + g.call + '.', 0); }
+  if (t > 7.6 && !g.said.c){ g.said.c = true;
+    if (HUMAN === 1){ g.wait = 'call'; say(tname(1) + ', you are the visitors. Call it in the air.', 0); return; }
+    say(tname(1) + ' will call it in the air... ' + g.call + '.', 0); }
   if (t > 10.6 && !g.said.r){ g.said.r = true; tossResult(); }
-  if (t > 14.5) endPregame();
+  if (t > 14.5 && g.decided) endPregame();
 }
+function setCall(c){ const g = G.pg; g.call = c; g.wait = null; say(tname(1) + ' calls ' + c + '.', 0); }
 function tossResult(){
-  const g = G.pg, w = g.winner;
-  // the visitors call it; if their call matches the coin they win
-  const visWins = g.land === g.call; g.winner = visWins ? 1 : 0;
-  const win = g.winner, recv = g.defer ? 1 - win : win;
+  const g = G.pg;
+  g.land = Math.random() < 0.5 ? 'heads' : 'tails';
+  g.winner = g.land === g.call ? 1 : 0;                 // the visitors win if their call matches the coin
+  if (g.winner === HUMAN){                               // you won it: your choice
+    g.wait = 'choose'; flash('YOU WIN THE TOSS', 'It is ' + g.land, 2.2);
+    say('It is ' + g.land + '. ' + tname(HUMAN) + ' wins the toss. What would you like to do?', 0, 1);
+    return;
+  }
+  chooseToss(Math.random() < 0.8);                      // most coaches defer
+}
+function chooseToss(defer){
+  const g = G.pg, win = g.winner, recv = defer ? 1 - win : win;
+  g.wait = null; g.decided = true; g.defer = defer;
   G.firstRecv = recv; G.poss = recv; G.pendingKO = {team:1 - recv, from:35};
-  flash('COIN TOSS', 'It is ' + g.land + ' · ' + tname(win) + (g.defer ? ' defers' : ' will receive'), 2.6);
-  say('It is ' + g.land + '. ' + tname(win) + ' wins the toss and ' + (g.defer ? 'defers to the second half.' : 'will receive the opening kickoff.'), 0, 1);
+  flash('COIN TOSS', 'It is ' + g.land + ' · ' + tname(win) + (defer ? ' defers' : ' will receive'), 2.6);
+  say((win === HUMAN ? '' : 'It is ' + g.land + '. ') + tname(win) + (win === HUMAN ? ' ' : ' wins the toss and ') + (defer ? 'defers to the second half. ' + tname(1 - win) + ' will receive.' : 'will receive the opening kickoff.'), 0, 1);
+  if (g.t < 13) g.t = Math.max(g.t, 11);
 }
 function endPregame(){
   if (G.mode !== 'pregame') return;
-  if (G.pg && !G.pg.said.r){ G.pg.said.r = true; tossResult(); }
+  if (G.pg && !G.pg.decided){ const g = G.pg; if (!g.said.r){ g.said.r = true; g.land = Math.random() < 0.5 ? 'heads' : 'tails'; g.winner = g.land === g.call ? 1 : 0; } chooseToss(Math.random() < 0.8); }
   G.pg = null; G.mode = 'call'; nextCall();
+}
+function drawTossPrompt(top){
+  const g = G.pg; if (G.mode !== 'pregame' || !g || !g.wait) return;
+  {
+    const w = 420, h = 100, x = VW/2 - w/2, y = VH - 230;
+    const call = g.wait === 'call', A = call ? 'Heads' : 'Receive', B = call ? 'Tails' : 'Defer', pad = IN.hasPad || IN.touch;
+    ctx.save(); ctx.fillStyle = 'rgba(10,16,13,.93)'; rrect(x, y, w, h, 12); ctx.fill(); ctx.strokeStyle = '#ffd54a'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = '#ffd54a'; ctx.font = '900 16px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(call ? 'YOU ARE THE VISITORS · CALL IT IN THE AIR' : 'YOU WON THE TOSS (' + g.land.toUpperCase() + ') · YOUR CHOICE', VW/2, y + 24);
+    const btn = (bx, col, k, lbl, sub) => { ctx.fillStyle = col; ctx.beginPath(); ctx.arc(bx, y + 70, 17, 0, Math.PI*2); ctx.fill(); ctx.fillStyle = '#fff'; ctx.font = '900 15px system-ui'; ctx.fillText(k, bx, y + 71);
+      ctx.textAlign = 'left'; ctx.font = '900 18px system-ui'; ctx.fillText(lbl, bx + 26, y + 64); ctx.font = '12px system-ui'; ctx.fillStyle = 'rgba(255,255,255,.7)'; ctx.fillText(sub, bx + 26, y + 84); ctx.textAlign = 'center'; };
+    btn(x + 50, '#2e7d32', pad ? 'A' : (call ? 'H' : 'R'), A, call ? '' : 'Get the ball first');
+    btn(x + 240, '#c62828', pad ? 'B' : (call ? 'T' : 'D'), B, call ? '' : 'Ball to start 2nd half');
+    ctx.restore();
+  }
 }
 function drawPregameField(PX, PY, s){
   const g = G.pg; if (!g) return;
@@ -3937,7 +3977,9 @@ function touchTap(x, y){
 function touchLabels(){
   let L = {A:'', B:'', X:'', Y:''};
   const atO = typeof humanAtLine === 'function' && G.mode === 'play' && P && P.phase === 'presnap' && humanAtLine('O'), atD = !atO && G.mode === 'play' && P && P.phase === 'presnap' && humanAtLine('D');
-  if (G.mode === 'half' || G.mode === 'pregame' || G.post) L.A = 'SKIP';
+  if (G.mode === 'pregame' && G.pg && G.pg.wait === 'call') L = {A:'HEADS', B:'TAILS', X:'', Y:''};
+  else if (G.mode === 'pregame' && G.pg && G.pg.wait === 'choose') L = {A:'RECEIVE', B:'DEFER', X:'', Y:''};
+  else if (G.mode === 'half' || G.mode === 'pregame' || G.post) L.A = 'SKIP';
   else if ((atO || atD) && P.aud){ const list = atO ? AUD_OFF : AUD_DEF, src = atO ? OFF_PLAYS : DEF_PLAYS; for (const [pb, , i] of list) L[pb] = src[i].name.toUpperCase().replace('QUICK ', '').replace('FOUR ', '').replace('INSIDE ', '').slice(0, 9); }
   else if (atO) L = P.op.type === 'pass' ? {A:'SNAP', X:'L WR ⟳', Y:'SLOT ⟳', B:'R WR ⟳'} : {A:'SNAP', X:'', Y:'', B:''};
   else if (atD) L.A = 'SWITCH';
@@ -5458,6 +5500,7 @@ function drawScene(){
   drawCoachCam(top);
   drawPulse(top);
   drawAtLine(top);
+  drawTossPrompt(top);
   drawHUD(top);
   drawHalfStats(top); drawHalfHint();
   if (P && P.phase === 'kick' && P.kick && P.kick.meter && P.kick.meter.stage < 2){
@@ -5502,7 +5545,7 @@ function hintText(){
   if (G.replay) return (IN.hasPad ? 'LB' : 'R') + ' to skip the replay';
   if (G.mode === 'call' && canReplay()) return (IN.hasPad ? 'LB' : 'R') + ' · instant replay of the last play';
   if (HUMAN < 0) return 'Watching · ' + (IN.touch ? '❚❚ pause · 🎥 camera · ↺ replay' : IN.hasPad ? 'Menu pause · View button camera · LB replay' : 'Esc pause · V camera · R replay');
-  if (G.mode === 'pregame') return (IN.hasPad || IN.touch ? 'Ⓐ' : 'Enter') + ' · skip to kickoff';
+  if (G.mode === 'pregame') return G.pg && G.pg.wait === 'call' ? (IN.hasPad || IN.touch ? 'Ⓐ heads · Ⓑ tails' : 'H heads · T tails') : G.pg && G.pg.wait === 'choose' ? (IN.hasPad || IN.touch ? 'Ⓐ receive · Ⓑ defer' : 'R receive · D defer') : (IN.hasPad || IN.touch ? 'Ⓐ' : 'Enter') + (HUMAN >= 0 && G.pg && !G.pg.decided ? ' · skip to the coin toss' : ' · skip to kickoff');
   if (G.post) return (IN.hasPad || IN.touch ? 'Ⓐ' : 'Enter') + ' · skip to the final box score';
   if (!P || G.mode !== 'play') return '';
   if (P.phase === 'presnap' && humanAtLine('O')) return P.aud ? 'Pick a new play · ' + (IN.hasPad ? 'LB' : 'Z') + ' to cancel' : IN.touch ? 'Ⓐ SNAP · AUDIBLE button · Ⓧ Ⓨ Ⓑ TE change that receiver\'s route' : IN.hasPad ? 'Ⓐ snap · LB audible · Ⓧ Ⓨ Ⓑ RB change a receiver\'s route' : 'Enter snap · Z audible · 1 2 3 5 change a receiver\'s route';
