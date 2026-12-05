@@ -2247,23 +2247,41 @@ function buildTicker(){
 function tickProgress(){ if (G.mode === 'over') return 1; const q = Math.min(G.quarter, 4), done = (q - 1)*G.qlen + (G.qlen - G.clock); return clamp(done/(4*G.qlen), 0, 1); }
 function drawTicker(y0, h){
   const T = G.tick; if (!T || !T.items.length) return false;
-  const pr = tickProgress();
+  const pr = tickProgress(), cy = y0 + h/2;
   T.x -= 0.9; ctx.save();
   ctx.fillStyle = 'rgba(8,12,18,.95)'; ctx.fillRect(0, y0, VW, h);
   ctx.beginPath(); ctx.rect(130, y0, VW - 130, h); ctx.clip();
-  ctx.font = 'bold 13px system-ui'; ctx.textBaseline = 'middle';
-  let x = 140 + T.x; const segs = [];
-  for (const it of T.items){
-    const f = clamp((pr - (it.off || 0))/(1 - (it.off || 0)), 0, 1), fin = f >= 1;
-    const sc = it.f.map(v => fin ? v : Math.round(v*f/7*2)*3.5 | 0).map((v, k) => fin ? it.f[k] : Math.min(it.f[k], v));
-    const st = fin ? 'FINAL' : f <= 0 ? 'PREGAME' : 'Q' + Math.min(4, 1 + Math.floor(f*4));
-    const rh = seasonRank(it.h) || (G.ctx.type !== 'season' ? cfpRank(it.h) : 0), ra = seasonRank(it.a) || (G.ctx.type !== 'season' ? cfpRank(it.a) : 0);
-    segs.push([(ra ? '#' + ra + ' ' : '') + tabbrOf(it.a) + ' ' + sc[1] + ',  ' + (rh ? '#' + rh + ' ' : '') + tabbrOf(it.h) + ' ' + sc[0], st, sc[1] > sc[0] ? 1 : 0, it]);
-  }
-  for (const [txt, st] of segs){ ctx.fillStyle = '#fff'; ctx.fillText(txt, x, y0 + h/2); x += ctx.measureText(txt).width + 8; ctx.fillStyle = '#ffd54a'; ctx.fillText(st, x, y0 + h/2); x += ctx.measureText(st).width + 14; ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.fillText('|', x, y0 + h/2); x += 18; }
-  if (x < 140){ T.x += x - 140 + (VW - 140); }
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  // one game = [rank] [AWAY badge] score  at  [rank] [HOME badge] score  STATUS
+  const team = (x, i, score, won, fin) => {
+    const t = L()[i], r = seasonRank(i) || (G.ctx.type !== 'season' ? cfpRank(i) : 0), ab = tabbrOf(i);
+    if (r){ ctx.font = 'bold 11px system-ui'; ctx.fillStyle = 'rgba(255,255,255,.6)'; ctx.fillText('#' + r, x, cy); x += ctx.measureText('#' + r).width + 4; }
+    ctx.font = '900 12px system-ui'; const bw = ctx.measureText(ab).width + 12;
+    ctx.fillStyle = t ? t.c1 : '#555'; rrect(x, cy - 9, bw, 18, 4); ctx.fill();
+    ctx.fillStyle = t && lum(t.c1) > 0.6 ? '#111' : '#fff'; ctx.fillText(ab, x + 6, cy + 1); x += bw + 6;
+    ctx.font = '900 14px system-ui'; ctx.fillStyle = fin && !won ? 'rgba(255,255,255,.55)' : '#fff'; ctx.fillText(String(score), x, cy + 1); x += ctx.measureText(String(score)).width;
+    return x;
+  };
+  const drawAll = x0 => {
+    let x = x0;
+    for (const it of T.items){
+      const f = clamp((pr - (it.off || 0))/(1 - (it.off || 0)), 0, 1), fin = f >= 1;
+      const sc = fin ? it.f.slice() : it.f.map(v => Math.min(v, Math.round(v*f/3.5)*3.5 | 0));
+      const st = fin ? 'FINAL' : f <= 0 ? 'PREGAME' : 'Q' + Math.min(4, 1 + Math.floor(f*4));
+      x = team(x, it.a, sc[1], sc[1] > sc[0], fin);
+      ctx.font = 'bold 11px system-ui'; ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.fillText('at', x + 9, cy); x += 9 + ctx.measureText('at').width + 9;
+      x = team(x, it.h, sc[0], sc[0] > sc[1], fin);
+      ctx.font = '900 11px system-ui'; ctx.fillStyle = '#ffd54a'; ctx.fillText(st, x + 10, cy); x += 10 + ctx.measureText(st).width + 16;
+      ctx.fillStyle = 'rgba(255,255,255,.25)'; ctx.fillRect(x, cy - 10, 2, 20); x += 18;
+    }
+    return x - x0;
+  };
+  const wTot = T.w || 0;
+  if (wTot && -T.x > wTot) T.x += wTot;
+  T.w = drawAll(140 + T.x);
+  if (140 + T.x + T.w < VW) drawAll(140 + T.x + T.w);       // seamless loop
   ctx.restore();
-  ctx.fillStyle = '#ffd54a'; ctx.fillRect(0, y0, 126, h); ctx.fillStyle = '#111'; ctx.font = '900 11px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('AROUND THE NATION', 63, y0 + h/2);
+  ctx.fillStyle = '#ffd54a'; ctx.fillRect(0, y0, 126, h); ctx.fillStyle = '#111'; ctx.font = '900 11px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('AROUND THE NATION', 63, cy);
   return true;
 }
 const tabbrOf = i => { const t = L()[i]; return t ? (t.abbr || t.name.slice(0, 4).toUpperCase()) : '?'; };
