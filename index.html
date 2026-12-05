@@ -1325,7 +1325,7 @@ function startKick(k){
 function blockKick(k, p){
   const b = P.ball, dir = P.dir;
   k.blocked = true; k.good = false; k.short = false; k.bh0 = b.h; k.blocker = p;
-  k.from = {x:b.x, y:b.y}; k.to = {x:b.x - dir*rand(3, 11), y:clamp(b.y + rand(-9, 9), 2, FW - 2)}; k.T = rand(0.7, 1.1); k.peak = rand(1.2, 3); k.t = k.kickAt;
+  k.from = {x:b.x, y:b.y}; k.to = {x:b.x - dir*rand(1, 7), y:clamp(b.y + rand(-7, 7), 2, FW - 2)}; k.T = rand(0.6, 0.95); k.peak = rand(1.2, 2.6); k.t = k.kickAt;
   hitSound(); flash('BLOCKED!', p.name + ' · ' + tname(p.team), 1.8); try { fans(p.team, 0.9); } catch(e){}
   say(pick(['Blocked! ' + p.name + ' gets a hand on it!', 'It is blocked! ' + p.name + ' came through clean!', 'Got a piece of it, the kick is blocked!']), 0, 2);
   if (p.human){ p.diveT = 0; p.stunT = 0.5; }
@@ -1405,6 +1405,14 @@ function updateKick(dt){
   separate();
   if (s >= 1 && !k.done){
     k.done = true;
+    if (k.type === 'fg' && k.blocked){                 // a blocked kick is a live ball: scoop it up and run
+      const dx = (k.to.x - k.from.x)/k.T, dy = (k.to.y - k.from.y)/k.T;
+      P.ball = {state:'loose', holder:null, team:P.off, x:b.x, y:b.y, h:0.2, vx:dx*0.45, vy:dy*0.45, vh:2.2, t:0};
+      P.fumbler = {team:P.off}; P.phase = 'live'; P.t = 2; P.blockLive = true; P.ret = null;
+      if (k.holder) k.holder.kneel = false;
+      if (k.pat) say(pick(['It is a live ball!', 'Ball is loose, somebody pick it up!']), 1, 1);
+      return;
+    }
     if (k.type === 'fg'){
       P.phase = 'dead'; P.deadT = 1.5; P.result = {kind:'fg'};
       for (const id of ['U','B']) refSignal(refOf(id), k.good ? 'td' : 'inc', 1.6, true);
@@ -1519,6 +1527,7 @@ function covOf(p){ return (isCPU(p.team) ? D.cover : 0.72)*(0.8 + p.r.awr*0.0028
 function think(p, dt){
   if (p.stunT > 0 || p.diveT > 0 || p.wrapped || p.kneel){ p.dvx = 0; p.dvy = 0; return; }
   if (p.human){ humanMove(p, dt); return; }
+  if (P.blockLive && P.t < 2.45 && p.team === P.off && P.ball.state === 'loose'){ p.dvx *= 0.5; p.dvy *= 0.5; return; }   // the kicking team is a beat slow to react to the block
   if (P.ball.state === 'loose'){ goto(p, P.ball.x, P.ball.y, 1); return; }
   const b = P.ball, car = b.state === 'held' ? b.holder : null, run = isRunPhase();
   if (car === p){ if (p === P.qb && !run){ qbAI(p); return; } if (p === P.passerOK && !run){ hbPassAI(p); return; } carrierAI(p); return; }
@@ -3096,7 +3105,7 @@ function updatePlay(dt){
   if (!P.foulPlan) planFoul();
   if (P.pen === undefined || !P.pen) checkFoulPlan();
   if (P.foulPlan.rough && P.thrown && !P.pen){ if (P.roughT === undefined) P.roughT = P.t + 0.3; else if (P.t >= P.roughT){ P.foulPlan.rough = false; const q = P.qb; let dd = 99, who = null; for (const p of P.players){ if (p.team === P.def){ const e = dist(p, q); if (e < dd){ dd = e; who = p; } } } if (who && dd < 4){ who.x = q.x + (who.x - q.x)/Math.max(dd, 0.01)*0.9; who.y = q.y + (who.y - q.y)/Math.max(dd, 0.01)*0.9; q.stunT = 1.1; hitSound(); callFoul('rough', who, ['R']); } } }
-  if ((G.tryTeam === null || G.tryTeam === undefined) && !G.ot) G.clock = Math.max(0, G.clock - dt);
+  if ((G.tryTeam === null || G.tryTeam === undefined) && !G.ot && !(P.kick && P.kick.pat)) G.clock = Math.max(0, G.clock - dt);
   for (const p of P.players) timers(p, dt);
   const op = P.op;
   optionTick();
@@ -3186,6 +3195,13 @@ function resolvePlay(){
   if (r.kind === 'onside'){ G.poss = r.team; G.los = clamp(ydOf(r.team, r.x), 1, 99); first(); G.ballY = clamp(r.y, HASH_L, HASH_R); }
   if (r.kind === 'tb'){ G.poss = def; G.los = P.kick.type === 'ko' ? 25 : 20; first(); G.ballY = FW/2; }
   else if (r.kind === 'fair'){ G.poss = def; G.los = clamp(ydOf(def, r.x), r.ko ? 25 : 1, 99); first(); G.ballY = clamp(r.y, HASH_L, HASH_R); runoff = 4; }
+  else if (P.kick && P.kick.pat && P.blockLive){
+    if (r.kind === 'td' && r.team === def){ score(def, 2); flash('DEFENSIVE TWO POINTS!', tname(def) + ' returns the blocked kick', 2.2); say(pick(['They take it all the way back! Two points for ' + tname(def) + '!', 'Blocked and returned! That is two points for the defense!']), 0, 2); fans(def, 1); }
+    else if (r.kind === 'td' && r.team === off){ score(off, 2); flash('TWO POINTS!', tname(off) + ' recovers and scores', 2); }
+    else flash('Extra point no good', 'Blocked', 1.4);
+    G.pendingKO = {team:off, from:35}; G.lastRunoff = 0;
+    afterPlay(); return;
+  }
   else if (r.kind === 'fg' && P.kick.pat){
     if (P.kick.good){ score(off, 1); } G.pendingKO = {team:off, from:35}; G.lastRunoff = 0;
     afterPlay(); return;
@@ -6193,7 +6209,12 @@ function drawHUD(top){
     const labW = Math.min(nameW, ctx.measureText ? (ctx.measureText(lab).width || 50) : 50);
     ctx.font = '12px system-ui'; ctx.globalAlpha = 0.85; ctx.fillText(tm.name + (TWO ? '  · P' + (t + 1) : t === HUMAN ? '  · YOU' : ''), nameX, y + h*0.75, nameW); ctx.globalAlpha = 1;
     // timeouts
-    for (let i = 0; i < 3; i++){ ctx.fillStyle = i < (G.tos ? G.tos[t] : 3) ? '#ffd54a' : 'rgba(255,255,255,.18)'; ctx.fillRect(nameX + labW + 10 + i*14, y + h*0.38 - 2, 10, 4); }
+    { const tx = nameX + labW + 10, ty = y + h*0.38, left2 = G.tos ? G.tos[t] : 3;          // "TO ● ● ●": timeouts left, used ones hollow
+      ctx.save(); ctx.fillStyle = 'rgba(0,0,0,.5)'; rrect(tx, ty - 9, 70, 18, 9); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.font = '800 10px system-ui'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText('TO', tx + 7, ty + 0.5);
+      for (let i = 0; i < 3; i++){ ctx.beginPath(); ctx.arc(tx + 31 + i*13, ty, 4.2, 0, Math.PI*2);
+        if (i < left2){ ctx.fillStyle = '#ffd54a'; ctx.fill(); } else { ctx.strokeStyle = 'rgba(255,255,255,.45)'; ctx.lineWidth = 1.4; ctx.stroke(); } }
+      ctx.restore(); }
     // possession football
     if (G.poss === t && G.mode !== 'over'){
       const fx = left ? sx - 14 : sx + sbw + 14;
