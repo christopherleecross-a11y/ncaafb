@@ -1127,7 +1127,8 @@ function tabFilter(p, tab, offense){
   if (tab === 'trick') return !!p.trick;
   return p.form === tab && !p.trick && !p.opt;
 }
-function buildTabs(offense){
+function buildTabs(offense){ try { buildTabs0(offense); } catch(e){} }
+function buildTabs0(offense){
   let el = $('pcTabs');
   if (!el){ el = document.createElement('div'); el.id = 'pcTabs'; $('pcCards').parentNode.insertBefore(el, $('pcCards')); }
   const tabs = offense ? OFF_TABS : DEF_TABS, cur = offense ? (UI.otab || 'all') : (UI.dtab || 'all');
@@ -1221,6 +1222,7 @@ function setupPlay(op, dp, flipO, flipD){
   if (op.direct){ const c = byRole(off, op.carrier); P.ball.holder = c; P.handed = true; }
   if (isHum(off)) setHuman(P.ball.holder);
   if (isHum(def)) setHuman(byRole(def, 'LB2'));
+  cpuTempo();
 }
 function setHuman(p){ const t = p ? p.team : HUMAN; for (const q of P.players) if (!TWO || q.team === t) q.human = false; if (p) p.human = true; if (TWO){ if (t >= 0) P.hum[t] = p || null; } else P.human = p || null; }
 
@@ -1332,6 +1334,7 @@ function blockKick(k, p){
 }
 function updateKick(dt){
   const k = P.kick;
+  if ((k.type === 'punt' || (k.type === 'fg' && !k.pat)) && !(k.meter && k.meter.stage < 2) && !G.ot && (G.tryTeam === null || G.tryTeam === undefined)) G.clock = Math.max(0, G.clock - dt);
   if (k.meter && k.meter.stage < 2){
     const m = k.meter; m.t += dt;
     if (m.stage === 0){
@@ -1457,7 +1460,7 @@ function cpuOffCall(){
   const lead = G.score[G.poss] - G.score[1-G.poss];
   const late = G.quarter >= 4 && G.clock < 150;
   if (lead > 0 && G.quarter >= 4 && !G.ot && G.clock <= (5 - G.down)*40) return CLOCK_PLAYS[0];
-  if (lead <= 0 && (G.quarter === 2 || G.quarter >= 4) && !G.ot && G.clock < 25 && G.lastRunoff > 0 && G.tos[G.poss] === 0 && G.down < 4) return CLOCK_PLAYS[1];
+  if (lead <= 0 && (G.quarter === 2 || G.quarter >= 4) && !G.ot && G.clock < 25 && G.runMode === 'run' && G.tos[G.poss] === 0 && G.down < 4) return CLOCK_PLAYS[1];
   if (G.down === 4){
     const fg = 100 - G.los + 17, kp = TM(G.poss).roster.K.kpw, range = 47 + (kp-75)*0.3;
     if (G.ot) return fg <= range && !(G.otHalf === 1 && lead < -3) ? ST_PLAYS[1] : pickOff(G.toGo > 4 ? 'pass' : null);
@@ -2764,6 +2767,35 @@ function drawPostBanner(){
 const lateW = () => G.qlen >= 480 ? 120 : Math.max(20, Math.round(G.qlen*2/15));
 const lateHalf = () => (G.quarter === 2 || G.quarter === 4) && !G.ot && G.clock <= lateW();
 function startPlayClock(sec){ G.pc = sec || 40; G.pcOn = true; }
+function betweenPlays(){ return !G.paused && !G.replay && !G.ot && (G.tryTeam === null || G.tryTeam === undefined) && G.mode !== 'half' && G.mode !== 'over' &&
+  ((G.mode === 'call' && UI.mode === 'play') || (G.mode === 'play' && P && (P.phase === 'walk' || P.phase === 'presnap') && !P.isKick)); }
+function tickGameClock(dt){
+  if (G.runMode !== 'run' || !betweenPlays() || G.untimed) return;
+  if (!isHum(G.poss)) return;                             // the computer's offense: its huddle time is charged when it snaps (cpuTempo)
+  const before = G.clock; G.clock = Math.max(0, G.clock - dt);
+  if (G.mode === 'call' && Math.ceil(before) !== Math.ceil(G.clock) && UI.mode === 'play'){ const el = $('pcSub'); if (el) el.textContent = pcSubText(); }
+  if (twoMinuteCheck(before, undefined)) return;
+  if (G.clock <= 0) clockExpired();
+}
+function cpuTempo(){                                        // how long the computer's offense takes to get the snap off
+  if (G.runMode !== 'run' || G.ot || isHum(G.poss) || G.untimed) return;
+  const off = G.poss, lead = G.score[off] - G.score[1 - off], half2 = G.quarter === 2 || G.quarter >= 4;
+  let t = rand(11, 16);
+  if (half2 && lead <= 0 && G.clock < lateW()*1.6) t = rand(2, 5);                      // hurry-up
+  else if (G.quarter >= 4 && lead > 0 && G.clock < G.qlen*0.5) t = rand(28, 36);        // milk it
+  t = Math.min(t, Math.max(0, (G.pc || 40) - 1), G.clock - 0.5);
+  if (t <= 0) return;
+  const before = G.clock; G.clock -= t; if (G.pc) G.pc -= t;
+  twoMinuteCheck(before, undefined);
+}
+function clockExpired(){                                    // time ran out before the snap
+  G.runMode = null; show('playcall', false); netWaitBox && NET.on && netWaitBox(false);
+  if (P && (P.phase === 'walk' || P.phase === 'presnap')){ P.phase = 'over'; }
+  flash('TIME EXPIRES', 'The clock ran out before the snap', 1.8); whistle();
+  if (!endQuarter()) return;
+  if (G.mode === 'half') return;
+  nextCall();
+}
 function updatePlayClock(dt){
   if (!G.pcOn || G.paused || G.replay || G.demo) return;
   const preSnap = G.mode === 'play' && P && (P.phase === 'walk' || P.phase === 'presnap') && !P.isKick;
@@ -2798,7 +2830,7 @@ function twoMinuteCheck(before, start){
   else if (before > W && G.clock <= W) G.clock = W;                          // reached the mark between plays
   else return false;
   G.twoMin[G.quarter] = true;
-  G.lastRunoff = 0; G.pcNext = 25;
+  G.lastRunoff = 0; G.pcNext = 25; if (G.mode === 'call' || (P && (P.phase === 'walk' || P.phase === 'presnap'))) G.pc = Math.max(G.pc || 0, 25);
   const scaled = W !== 120;
   flash('TWO-MINUTE TIMEOUT', scaled ? clockText() + ' left · scaled for ' + (G.qlen/60) + '-minute quarters' : (G.quarter === 2 ? 'End of the first half' : 'Fourth quarter'), 2.4);
   say('That brings us to the two-minute timeout. ' + scoreLine(), 0, 2);
@@ -3082,7 +3114,7 @@ function updatePlay(dt){
     if (!P.preChecked && P.pre < 0.35){ P.preChecked = true; preSnapFoul(); if (P.phase !== 'presnap') return; }
     if (TWO) asTeam(P.def, () => { if (P.human && hit('A')) switchHuman(); });
     else if (HUMAN >= 0 && P.human && P.human.team !== P.off && hit('A', 'KeyQ')) switchHuman();
-    if (P.pre <= 0){ P.phase = 'live'; P.clock0 = G.clock; G.pcOn = false; snapOffside(); if (P.cpuFree && !P.pen) freePlay(P.cpuFree); }
+    if (P.pre <= 0){ P.phase = 'live'; P.clock0 = G.clock; G.pcOn = false; G.runAtSnap = G.runMode; G.runMode = null; G.untimed = false; snapOffside(); if (P.cpuFree && !P.pen) freePlay(P.cpuFree); }
     return;
   }
   if (P.phase === 'kick'){
@@ -3199,9 +3231,10 @@ function resolvePlay(){
     G.pendingKO = {team:t, from:35}; G.lastRunoff = 0;
     afterPlay(); return;
   }
+  G.runMode = 'snap'; G.untimedNext = false;               // unless something below says otherwise, the clock waits for the snap
   if (r.kind === 'onside'){ G.poss = r.team; G.los = clamp(ydOf(r.team, r.x), 1, 99); first(); G.ballY = clamp(r.y, HASH_L, HASH_R); }
   if (r.kind === 'tb'){ G.poss = def; G.los = P.kick.type === 'ko' ? 25 : 20; first(); G.ballY = FW/2; }
-  else if (r.kind === 'fair'){ G.poss = def; G.los = clamp(ydOf(def, r.x), r.ko ? 25 : 1, 99); first(); G.ballY = clamp(r.y, HASH_L, HASH_R); runoff = 4; }
+  else if (r.kind === 'fair'){ G.poss = def; G.los = clamp(ydOf(def, r.x), r.ko ? 25 : 1, 99); first(); G.ballY = clamp(r.y, HASH_L, HASH_R); }
   else if (P.kick && P.kick.pat && P.blockLive){
     if (r.kind === 'td' && r.team === def){ score(def, 2); flash('DEFENSIVE TWO POINTS!', tname(def) + ' returns the blocked kick', 2.2); say(pick(['They take it all the way back! Two points for ' + tname(def) + '!', 'Blocked and returned! That is two points for the defense!']), 0, 2); fans(def, 1); }
     else if (r.kind === 'td' && r.team === off){ score(off, 2); flash('TWO POINTS!', tname(off) + ' recovers and scores', 2); }
@@ -3216,7 +3249,6 @@ function resolvePlay(){
     const k = P.kick;
     if (k.good){ score(off, 3); G.pendingKO = {team:off, from:35}; driveScored(off, G.los); }
     else { G.poss = def; G.los = Math.max(20, 100 - (G.los - 7)); first(); G.ballY = FW/2; }
-    runoff = 4;
   } else if (r.kind === 'inc'){ nextDown(); }
   else {
     const team = r.team, yd = ydOf(team, r.x);
@@ -3235,8 +3267,13 @@ function resolvePlay(){
       G.los = clamp(yd, 1, 99); G.toGo -= gain; G.ballY = clamp(r.y, HASH_L, HASH_R);
       const madeFirst = G.toGo <= 0, late = lateHalf();
       if (madeFirst){ first(); if (G.msgT <= 0) flash('First down!', late ? 'The clock stops' : '', 1.1); } else nextDown();
-      if (r.kind === 'tackle') runoff = P.op.type === 'kneel' ? 40 : (madeFirst && late) ? 0 : 22;       // college: the clock stops on first downs late in each half
-      if (madeFirst && late && r.kind === 'tackle' && Math.random() < 0.5) say('The clock stops for the first down.', 1);
+      // college timing: a runner down in bounds keeps the clock running. A first down in the last two minutes of a half
+      // stops it only while the chains move (it starts again on the ready signal). Out of bounds stops it until the
+      // ready signal, or until the snap in the last two minutes.
+      if (r.kind === 'tackle'){ G.runMode = 'run'; runoff = P.op.type === 'kneel' ? 38 : (madeFirst && late) ? 0 : 7; }
+      else if (r.kind === 'oob' && !late) G.runMode = 'run';
+      if (madeFirst && late && r.kind === 'tackle' && Math.random() < 0.5) say('The clock stops for the first down. It starts again on the ready.', 1);
+      if (r.kind === 'oob' && late && Math.random() < 0.4) say('He gets out of bounds and stops the clock.', 1);
     }
   }
   const before = G.clock; if (!G.ot) G.clock = Math.max(0, G.clock - runoff); G.lastRunoff = before - G.clock;
@@ -3249,21 +3286,22 @@ function resolvePlay(){
 }
 function afterPlay(){
   startPlayClock(G.pcNext || 40); G.pcNext = null;
+  G.untimed = !!G.untimedNext; G.untimedNext = false;
   if (G.ot){ if (otAfterPlay()) return; nextCall(); return; }
-  if (G.clock <= 0 && !endQuarter()) return;
+  if (G.clock <= 0 && !G.untimed && !endQuarter()) return;
   if (G.mode === 'half') return;
   nextCall();
 }
 function endQuarter(){
   if (G.quarter === 2){
-    G.quarter = 3; G.half = 2; G.clock = G.qlen; G.pendingKO = {team:G.firstRecv, from:35}; G.tos = [3,3]; G.lastRunoff = 0;
+    G.quarter = 3; G.half = 2; G.clock = G.qlen; G.pendingKO = {team:G.firstRecv, from:35}; G.tos = [3,3]; G.lastRunoff = 0; G.runMode = 'snap';
     startHalftime(); return true;
   }
   if (G.quarter >= 4){
     if (G.score[0] !== G.score[1]){ gameOver(); return false; }
     startOT(); return true;
   }
-  G.quarter++; G.clock = G.qlen; flash('End of quarter ' + (G.quarter-1), '', 1.6); say('That is the end of the ' + ['', 'first', 'second', 'third'][G.quarter-1] + ' quarter. ' + scoreLine(), 0, 1); return true;
+  G.quarter++; G.clock = G.qlen; G.runMode = 'snap'; flash('End of quarter ' + (G.quarter-1), '', 1.6); say('That is the end of the ' + ['', 'first', 'second', 'third'][G.quarter-1] + ' quarter. ' + scoreLine(), 0, 1); return true;
 }
 function setupPAT(t){
   G.poss = t; G.los = 97; G.ballY = FW/2; G.down = 1; G.toGo = 3;
@@ -3285,7 +3323,7 @@ function cpuWantsOnside(t){
   return G.quarter >= 4 && !G.ot && diff < 0 && diff >= -16 && G.clock < G.qlen*0.45;
 }
 function cpuTimeouts(){
-  if (!(G.quarter === 2 || G.quarter >= 4) || G.lastRunoff <= 0 || G.clock > Math.min(120, G.qlen*0.6)) return;
+  if (!(G.quarter === 2 || G.quarter >= 4) || G.runMode !== 'run' || G.clock > Math.min(120, G.qlen*0.6)) return;
   for (const t of [0, 1]){
     if (isHum(t) || G.tos[t] <= 0) continue;
     const behind = G.score[t] < G.score[1-t], tied = G.score[t] === G.score[1-t];
@@ -3295,8 +3333,8 @@ function cpuTimeouts(){
 }
 function useTimeout(t){
   if (G.tos[t] <= 0) return false;
-  if (G.lastRunoff <= 0){ flash('Clock is already stopped', '', 1.2); return false; }
-  say('Timeout, ' + tname(t) + '.', 0); if (Math.random() < 0.5) coachCam(t, 'headset', false); G.tos[t]--; if (G.pcOn) G.pc = 25; G.clock = Math.min(G.qlen, G.clock + G.lastRunoff); G.lastRunoff = 0;
+  if (G.runMode !== 'run'){ flash('Clock is already stopped', '', 1.2); return false; }
+  say('Timeout, ' + tname(t) + '.', 0); if (Math.random() < 0.5) coachCam(t, 'headset', false); G.tos[t]--; if (G.pcOn) G.pc = 25; G.clock = Math.min(G.qlen, G.clock + Math.max(0, G.lastRunoff - 2)); G.lastRunoff = 0; G.runMode = 'snap';
   flash('Timeout', tname(t) + ' · ' + G.tos[t] + ' left', 1.4);
   return true;
 }
@@ -3544,7 +3582,17 @@ function applyPenalty(pen){
   else if (!d.pre && P.result && P.result.kind !== 'pen' && (P.turnover || (P.result.team !== undefined && P.result.team !== off)) && !onOff) say('That wipes out the turnover. ' + tname(off) + ' keeps the ball.', 1, 1);
   else if (Math.random() < 0.5) say(pick(onOff ? ['That is a drive killer.', 'You cannot do that. Costly mistake.', 'The offense shoots itself in the foot.'] : ['Big break for the offense.', 'The defense gives them a gift there.', 'That is a mistake you cannot make.']), 1, 1);
   try { fans(1 - pen.team, 0.45); } catch(e){}
-  const before = G.clock; if (!G.ot) G.clock = Math.max(0, G.clock - (d.pre ? 0 : 5)); G.lastRunoff = d.pre || G.ot ? 0 : before - G.clock;
+  const before = G.clock; G.lastRunoff = 0;
+  if (d.pre){
+    G.runMode = G.runMode || G.runAtSnap;               // a foul before the snap leaves the clock as it was...
+    if (onOff && G.runMode === 'run' && (G.quarter === 2 || G.quarter === 4) && !G.ot && G.clock <= 60 && G.score[pen.team] <= G.score[1 - pen.team] + 8 && !pen.declined){
+      G.clock = Math.max(0, G.clock - 10); G.lastRunoff = 10;          // ...but an offensive foul in the last minute costs 10 seconds
+      flash('10-SECOND RUNOFF', 'Offensive foul with the clock running', 1.8); say('And there is a ten-second runoff.', 1, 1);
+    }
+  } else {
+    G.runMode = lateHalf() ? 'snap' : 'run';             // after the walk-off: on the ready, or on the snap late in a half
+    if (before <= 0 && !pen.declined && !G.ot){ G.untimedNext = true; flash('UNTIMED DOWN', 'The period is extended for one play', 2); say('Time expired on the play, but the penalty means one more untimed down.', 2, 1); }
+  }
   twoMinuteCheck(before, P.clock0); G.pcNext = G.pcNext || 25;
   try { annSituation(); crowdSituation(); } catch(e){}
   afterPlay();
@@ -3586,7 +3634,7 @@ function getUp(p, dt){
 function initWalk(){
   const prev = P.prevP, hadIdle = P.prevIdle; P.prevP = null;
   const w = P.walk = {t:0, hudT:0, broke:false};
-  const lateHurry = (G.quarter === 2 || G.quarter >= 4) && G.clock < 70 && G.score[P.off] <= G.score[P.def] && G.lastRunoff > 0;
+  const lateHurry = (G.quarter === 2 || G.quarter >= 4) && G.clock < 70 && G.score[P.off] <= G.score[P.def] && (G.runAtSnap === 'run' || G.runMode === 'run');
   w.huddle = !lateHurry && !!prev && !hadIdle;      // no second huddle if they already huddled while the play was being called
   const used = new Set();
   for (const p of P.players){
@@ -3751,7 +3799,7 @@ function otAfterPlay(){
 // ================================================================== game flow
 function resetGame(){
   G.score = [0,0]; G.quarter = 1; G.half = 1; G.clock = G.qlen; G.ot = false; G.otOver = false; G.otP = 0;
-  G.stats = [{}, {}]; G.tos = [3,3]; G.lastRunoff = 0; G.tryTeam = null; G.pendingPAT = null; G.refs = null; G.refP = null; G.flags = []; G.crew = null; G.drive = null; G.lower = null; G.twoMin = {}; G.pcOn = false; G.cardCD = 0; G.coach = null; G.coachCD = 2; G.coachIntro = false; G.hs = null; fatigueReset(); tendReset(); G.cel = null; G.hls = []; G.post = null; G.pg = null; G.party = 0;
+  G.stats = [{}, {}]; G.tos = [3,3]; G.lastRunoff = 0; G.runMode = 'snap'; G.untimed = false; G.untimedNext = false; G.tryTeam = null; G.pendingPAT = null; G.refs = null; G.refP = null; G.flags = []; G.crew = null; G.drive = null; G.lower = null; G.twoMin = {}; G.pcOn = false; G.cardCD = 0; G.coach = null; G.coachCD = 2; G.coachIntro = false; G.hs = null; fatigueReset(); tendReset(); G.cel = null; G.hls = []; G.post = null; G.pg = null; G.party = 0;
   G.firstRecv = Math.random() < 0.5 ? 0 : 1; G.los = 25; G.poss = G.firstRecv; first(); G.ballY = FW/2;
   G.pendingKO = {team:1-G.firstRecv, from:35};
 }
@@ -6231,7 +6279,8 @@ function drawHUD(top){
   }
   const mx = VW/2;
   ctx.fillStyle = 'rgba(0,0,0,.45)'; rrect(mx - midW/2 + 8, 6, midW - 16, 24, 6); ctx.fill();
-  ctx.fillStyle = '#fff'; ctx.font = 'bold 17px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const stopped = !G.ot && G.mode !== 'half' && G.mode !== 'pregame' && G.mode !== 'over' && (G.mode === 'call' || (P && (P.phase === 'walk' || P.phase === 'presnap'))) && G.runMode !== 'run';
+  ctx.fillStyle = stopped ? '#ffcc66' : '#fff'; ctx.font = 'bold 17px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';      // amber while the clock is stopped
   ctx.fillText(G.mode === 'half' ? 'HALFTIME' : G.mode === 'pregame' ? 'PREGAME' : (G.quarter > 4 ? otLabel() : ['1ST','2ND','3RD','4TH'][G.quarter-1]) + '    ' + clockText() + (G.weather && G.weather !== 'clear' ? '   ' + {night:'☾', rain:'☂', snow:'❄'}[G.weather] : ''), mx, 18);
   if (G.pcOn && !G.demo && (G.mode === 'call' || (P && (P.phase === 'walk' || P.phase === 'presnap')))){
     const v = Math.max(0, Math.ceil(G.pc)), hot = v <= 10, bx = mx + midW/2 - 8 - 46;
@@ -6272,7 +6321,7 @@ function step(dt){
   if (!G.paused && G.mode === 'half') updateHalf(dt);
   if (!G.paused && G.mode === 'pregame') updatePregame(dt);
   if (G.post && !G.replay) updatePostgame(dt);
-  updateLower(dt); updateCoach(dt); updatePulse(dt); updatePlayClock(dt); withReal(() => bandCadenceTick(dt));
+  updateLower(dt); updateCoach(dt); updatePulse(dt); updatePlayClock(dt); tickGameClock(dt); withReal(() => bandCadenceTick(dt));
   if (!G.paused && P && G.tm && G.tm[0]){ try { updateRefs(dt); updateFlags(dt); updateCrew(dt); } catch(e){ if (window.__NO_LOOP__) throw e; } }
   if (G.msgT > 0) G.msgT -= dt;
   G.time = (G.time || 0) + dt;
