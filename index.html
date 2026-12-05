@@ -1513,6 +1513,7 @@ function qbAI(p){
     const depth = ydOf(P.off, fut.x) - G.los;
     let s = Math.min(open, 8) + clamp(depth, -2, 25)*0.15 + (depth >= G.toGo ? 1 : 0) - (depth < 0 ? 1 : 0);
     if (op.primary === r.role) s += 3;
+    if (P.freePlay) s += clamp(depth, 0, 30)*0.12;
     if (s > bestS){ bestS = s; best = r; bestOpen = open; }
   }
   let thr = 4.2 - P.t*0.7 - (p.r.awr - 70)*0.02; if (press < 2.2) thr -= 1.5;
@@ -2295,13 +2296,24 @@ function presnapHuman(){
   if (def && !P.aud && P.human && dtLast > 0){            // you can creep up before the snap, but don't cross the line
     const h = P.human; humanMove(h, dtLast); h.dvx *= 0.5; h.dvy *= 0.5; integrate(h, dtLast); timers(h, dtLast);
     h.y = clamp(h.y, 0.5, FW - 0.5);
+    // College rules: being across the line is only a foul at the snap (a live-ball foul: free play). The whistle blows
+    // before the snap only if he touches somebody, keeps charging at a back, or makes a lineman flinch.
     if (ydOf(P.off, h.x) < G.los + 0.4){
-      const kind = h.pos === 'DL' || Math.abs(h.y - P.by) < 4 ? 'offside' : 'offside';
-      callFoul(kind, h, ['H', 'L']);
-      P.phase = 'dead'; P.deadT = 1.9; P.result = {kind:'pen'}; whistle();
-      say(pick([h.name + ' jumped offside!', 'Flag! ' + h.name + ' is across the line before the snap.', 'He bit on the snap count. Offside on the defense.']), 0, 1);
-      if (P.cad && P.cad.length) say('The hard count got him.', 1);
-      return true;
+      P.early = true;
+      let near = 99, who = null; for (const q of P.players){ if (q.team !== P.off) continue; const d = dist(q, h); if (d < near){ near = d; who = q; } }
+      let why = null;
+      if (near < 0.7) why = 'contact';
+      else if (ydOf(P.off, h.x) < G.los - 1.6) why = 'charge';
+      else if (who && who.pos === 'OL' && near < 1.7 && !P.threatened){ P.threatened = true; if (Math.random() < 0.45){ why = 'flinch'; who.x -= P.dir*0.25; } }
+      if (why){
+        callFoul('offside', h, ['H', 'L']);
+        P.phase = 'dead'; P.deadT = 1.9; P.result = {kind:'pen'}; whistle();
+        say(why === 'contact' ? pick([h.name + ' jumped and ran right into the offense. Whistle.', 'He jumped offside and made contact. Dead ball.'])
+          : why === 'charge' ? pick([h.name + ' jumped and kept on coming. They blow it dead.', 'Offside, and he had a free run at the backfield, so they kill it.'])
+          : pick(['He jumped into the neutral zone and the tackle flinched. Offside on the defense.', h.name + ' threatened the lineman. Dead-ball offside.']), 0, 1);
+        if (P.cad && P.cad.length || (P.hutAt !== undefined && G.time - P.hutAt < 1.2)) say('The hard count got him.', 1);
+        return true;
+      }
     }
   }
   if (P.aud){                                             // the audible menu is open
@@ -3001,7 +3013,7 @@ function updatePlay(dt){
     if (!P.preChecked && P.pre < 0.35){ P.preChecked = true; preSnapFoul(); if (P.phase !== 'presnap') return; }
     if (TWO) asTeam(P.def, () => { if (P.human && hit('A')) switchHuman(); });
     else if (HUMAN >= 0 && P.human && P.human.team !== P.off && hit('A', 'KeyQ')) switchHuman();
-    if (P.pre <= 0){ P.phase = 'live'; P.clock0 = G.clock; G.pcOn = false; }
+    if (P.pre <= 0){ P.phase = 'live'; P.clock0 = G.clock; G.pcOn = false; snapOffside(); if (P.cpuFree && !P.pen) freePlay(P.cpuFree); }
     return;
   }
   if (P.phase === 'kick'){
@@ -3313,6 +3325,7 @@ function updateFlags(dt){
 const PEN = {
   false:{name:'False start', yds:5, sig:'false', pre:true},
   offside:{name:'Offside', yds:5, sig:'offside', pre:true},
+  offlive:{name:'Offside', yds:5, sig:'offside'},
   hold:{name:'Holding', yds:10, sig:'hold'},
   dhold:{name:'Holding', yds:10, sig:'hold', auto:true},
   dpi:{name:'Pass interference', yds:15, sig:'dpi', auto:true},
@@ -3325,7 +3338,19 @@ function callFoul(kind, pl, refIds){
   if (!canPen() || !pl) return;
   P.pen = {kind, team:pl.team, num:pl.num, name:pl.name};
   throwFlag(nearestRef(pl.x, pl.y, refIds), pl.x, pl.y);
-  if (!PEN[kind].pre){ flash('FLAG', 'Penalty on the play', 1.1); say(pick(['Flag on the play!', 'There is a flag down.', 'And we have a flag.']), 0, 1); }
+  if (!PEN[kind].pre && kind !== 'offlive'){ flash('FLAG', 'Penalty on the play', 1.1); say(pick(['Flag on the play!', 'There is a flag down.', 'And we have a flag.']), 0, 1); }
+}
+function snapOffside(){                                  // your defender at the snap: across the line = flag, free play
+  const h = TWO ? P.hum && P.hum[P.def] : (HUMAN === P.def ? P.human : null);
+  if (!h || P.isKick) return;
+  if (ydOf(P.off, h.x) < G.los + 0.4){ freePlay(h); return; }
+  if (P.early) h.stumbleT = 0.35;                         // he got back in time, but he starts a step late
+}
+function freePlay(pl){
+  if (!canPen()) return;
+  callFoul('offlive', pl, ['H', 'L']); P.freePlay = true;
+  flash('FREE PLAY', 'Offside on the defense · the play goes on', 1.6);
+  say(pick(['Flag! Offside on the defense, that is a free play!', 'He jumped! Flag is down, free play for the offense.']), 0, 2);
 }
 function preSnapFoul(){
   if (!canPen() || P.op.type === 'punt' || P.op.type === 'fg') return;
@@ -3335,6 +3360,7 @@ function preSnapFoul(){
   if (r < 0.014 + loud){ kind = 'false'; pl = byRole(off, pick(['LT','LG','RG','RT','TE'])); if (pl){ pl.x += P.dir*0.7; pl.face = P.dir === 1 ? 0 : Math.PI; } }
   else if (r < 0.026 + loud){ kind = 'offside'; pl = byRole(def, pick(['DE1','DT1','DT2','DE2'])); if (pl){ pl.x -= P.dir*1.8; pl.vx = -P.dir*3; } }
   if (!pl) return;
+  if (kind === 'offside' && Math.random() < 0.5){ pl.x += P.dir*0.9; pl.vx = 0; P.cpuFree = pl; return; }   // just over the line at the snap: flag, play goes on
   callFoul(kind, pl, kind === 'false' ? ['H','L','U'] : ['H','L']);
   P.phase = 'dead'; P.deadT = 1.9; P.result = {kind:'pen'}; whistle();
   say(pick(['Flag down before the snap.', 'Hold on, there is a flag before the snap.']), 0, 1);
