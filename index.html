@@ -797,7 +797,7 @@ function annPlay(){
     if (r.kind === 'fg'){ if (k.good){ say(pick(['The kick is up... and it is good!', 'Right down the middle!', 'It\'s good!']) + ' ' + lastName(k.kicker) + ' from ' + Math.round(k.dist) + ' yards.', 0, 2); say(scoreLine(off, 3), 1); }
                           else say(pick(['The kick is up... no good!', 'Wide! He missed it.', 'No good from ' + Math.round(k.dist) + '.']), 0, 2); return; }
     if (r.kind === 'tb'){ say(pick(['Into the end zone, touchback.', 'That one sails through the end zone. Touchback.', 'Downed in the end zone for a touchback.']), 0); return; }
-    if (r.kind === 'fair'){ say('Fair catch at ' + spot(1 - off, ydOf(1 - off, r.x)) + '.', 0); return; }
+    if (r.kind === 'fair'){ const fy = ydOf(1 - off, r.x); say(r.ko && fy < 25 ? 'Fair catch on the kickoff. That brings it out to the 25.' : 'Fair catch at ' + spot(1 - off, fy) + '.', 0); return; }
     if (r.kind === 'onside'){ say(r.team === off ? 'Onside kick... and ' + tname(off) + ' recovers! What a gamble!' : 'Onside kick... ' + tname(r.team) + ' covers it up.', 0, 2); return; }
     if (r.kind === 'td'){ say(lastName(r.by) + ' takes it all the way! TOUCHDOWN ' + tname(r.team) + '!', 0, 2); say(pick(['The coverage team will hear about that one.', 'You don\'t see that every day!']), 1); return; }
     if (r.by){ const yd = ydOf(r.team, r.x), back = k.type === 'punt' ? 'punt' : 'kick'; if (yd <= 0) return;
@@ -1339,7 +1339,9 @@ function updateKick(dt){
     }
     const ret = k.ret;
     ret.x = k.to.x; ret.y = k.to.y; ret.vx = 0; ret.vy = 0;
-    if (k.type === 'punt'){
+    if (HUMAN >= 0 && HUMAN === P.def){                      // your returner: fair catch only if you signaled for it
+      if (P.fairSig){ P.phase = 'dead'; P.deadT = 1.3; P.result = {kind:'fair', team:P.def, x:ret.x, y:ret.y, ko:k.type === 'ko'}; flash('Fair catch', '', 1.2); return; }
+    } else if (k.type === 'punt'){
       let close = 99; for (const p of P.players) if (p.team === P.off) close = Math.min(close, dist(p, ret));
       if (close < 9){ P.phase = 'dead'; P.deadT = 1.3; P.result = {kind:'fair', team:P.def, x:ret.x, y:ret.y}; flash('Fair catch', '', 1.2); return; }
     }
@@ -2935,7 +2937,11 @@ function updatePlay(dt){
     if (P.pre <= 0){ P.phase = 'live'; P.clock0 = G.clock; G.pcOn = false; }
     return;
   }
-  if (P.phase === 'kick'){ if (HUMAN >= 0 && P.human && !(P.kick.meter && P.kick.meter.stage < 2) && hit('A','KeyQ') && P.human !== P.ret) switchHuman(); updateKick(dt); return; }
+  if (P.phase === 'kick'){
+    if (HUMAN >= 0 && P.human && !(P.kick.meter && P.kick.meter.stage < 2) && hit('A','KeyQ') && P.human !== P.ret) switchHuman();
+    // the returner decides: wave for a fair catch (or change your mind) while the ball is in the air
+    if (HUMAN >= 0 && HUMAN === P.def && P.ret && !P.kick.onside && (P.kick.type === 'punt' || P.kick.type === 'ko') && hit('Y','KeyF')){ P.fairSig = !P.fairSig; flash(P.fairSig ? 'Fair catch signal' : 'Signal waved off', '', 0.8); beep(P.fairSig ? 880 : 440, 0.06); }
+    updateKick(dt); return; }
   if (P.phase === 'dead'){
     for (const p of P.players){ p.dvx = 0; p.dvy = 0; if (p.fallT > 0) p.fallT += dt; timers(p, dt); integrate(p, dt); }
     updateCeleb(dt);
@@ -3026,7 +3032,7 @@ function resolvePlay(){
   }
   if (r.kind === 'onside'){ G.poss = r.team; G.los = clamp(ydOf(r.team, r.x), 1, 99); first(); G.ballY = clamp(r.y, HASH_L, HASH_R); }
   if (r.kind === 'tb'){ G.poss = def; G.los = P.kick.type === 'ko' ? 25 : 20; first(); G.ballY = FW/2; }
-  else if (r.kind === 'fair'){ G.poss = def; G.los = clamp(ydOf(def, r.x), 1, 99); first(); G.ballY = clamp(r.y, HASH_L, HASH_R); runoff = 4; }
+  else if (r.kind === 'fair'){ G.poss = def; G.los = clamp(ydOf(def, r.x), r.ko ? 25 : 1, 99); first(); G.ballY = clamp(r.y, HASH_L, HASH_R); runoff = 4; }
   else if (r.kind === 'fg' && P.kick.pat){
     if (P.kick.good){ score(off, 1); } G.pendingKO = {team:off, from:35}; G.lastRunoff = 0;
     afterPlay(); return;
@@ -5833,6 +5839,7 @@ function hintText(){
   if (P.phase === 'kick' && P.kick.meter && P.kick.meter.stage < 2) return IN.hasPad || IN.touch ? 'Ⓐ to set power, Ⓐ again to aim' : 'Space to set power, Space again to aim';
   if (P.phase === 'dead' && canReplay()) return (IN.hasPad ? 'LB' : 'R') + ' · instant replay';
   const pad = IN.hasPad || IN.touch, h = P.human, b = P.ball, car = b.state === 'held' ? b.holder : null;
+  if (P.phase === 'kick' && HUMAN === P.def && P.ret && !P.kick.onside) return (P.fairSig ? 'FAIR CATCH signaled — ' + (pad ? 'Ⓨ' : 'F') + ' to wave it off' : (pad ? 'Ⓨ' : 'F') + ' signal fair catch · or return it when it lands');
   if (P.phase === 'kick') return P.human === P.ret ? 'The returner gets under the ball — you take over when it lands' : (pad ? 'Ⓐ switch player · RT sprint' : 'Q switch player · Shift sprint');
   if (h && car === h && h === P.qb && h.team === P.off && !isRunPhase())
     return IN.touch ? 'Tap a receiver to throw to him, or use the buttons · left thumb moves the QB' : pad ? 'Pass: Ⓧ left WR · Ⓨ slot · Ⓑ right WR · Ⓐ RB · RB TE · hold RT bullet · hold LB lob · stick leads' : 'Pass: 1 left WR · 2 slot · 3 right WR · 4 RB · 5 TE · Shift sprint · arrows/WASD move';
