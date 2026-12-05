@@ -2022,10 +2022,27 @@ function hotRoute(p){
 function beep(f, d){ try { const ac = ACX(); if (!ac) return; const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = f; g.gain.value = 0.04; o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + d); } catch(e){} }
 function ACX(){ return AC; }
 // returns true while the human is still at the line (the snap waits)
+let dtLast = 0;
 function presnapHuman(){
   const off = humanAtLine('O'), def = humanAtLine('D');
-  if (def && !P.defPre){ P.defPre = true; P.pre = Math.max(P.pre, 2.6); }
+  if (def && !P.defPre){                                  // the CPU quarterback's cadence: you cannot know exactly when it comes
+    P.defPre = true; P.pre = rand(1.9, 3.9); P.pre0 = P.pre;
+    P.cad = Math.random() < 0.5 ? [rand(0.9, Math.max(1, P.pre - 0.7))] : [];
+    if (Math.random() < 0.2 && P.pre > 3) P.cad.push(rand(1.5, P.pre - 0.5));
+  }
   if (!off && !def) return false;
+  if (def && !P.aud && P.human && dtLast > 0){            // you can creep up before the snap, but don't cross the line
+    const h = P.human; humanMove(h, dtLast); h.dvx *= 0.5; h.dvy *= 0.5; integrate(h, dtLast); timers(h, dtLast);
+    h.y = clamp(h.y, 0.5, FW - 0.5);
+    if (ydOf(P.off, h.x) < G.los + 0.4){
+      const kind = h.pos === 'DL' || Math.abs(h.y - P.by) < 4 ? 'offside' : 'offside';
+      callFoul(kind, h, ['H', 'L']);
+      P.phase = 'dead'; P.deadT = 1.9; P.result = {kind:'pen'}; whistle();
+      say(pick([h.name + ' jumped offside!', 'Flag! ' + h.name + ' is across the line before the snap.', 'He bit on the snap count. Offside on the defense.']), 0, 1);
+      if (P.cad && P.cad.length) say('The hard count got him.', 1);
+      return true;
+    }
+  }
   if (P.aud){                                             // the audible menu is open
     P.aud.t -= 1/60;
     const list = off ? AUD_OFF : AUD_DEF, src = off ? OFF_PLAYS : DEF_PLAYS;
@@ -2056,6 +2073,14 @@ function drawAtLine(top){
     list.forEach(([pb, kc, i], k) => { const yy = y + 44 + k*30, lbl = IN.hasPad || IN.touch ? pb : kc.replace('Digit', '');
       ctx.fillStyle = col[pb]; ctx.beginPath(); ctx.arc(x + 28, yy, 11, 0, Math.PI*2); ctx.fill(); ctx.fillStyle = '#fff'; ctx.font = '900 12px system-ui'; ctx.fillText(lbl, x + 28, yy + 1);
       ctx.textAlign = 'left'; ctx.font = 'bold 15px system-ui'; ctx.fillText(src[i].name, x + 50, yy + 1); ctx.textAlign = 'center'; });
+  }
+  if (def && P.qb && P.qb._sx !== undefined && P.pre0){
+    const el = P.pre0 - P.pre, fake = (P.cad || []).some(c => el >= c && el < c + 0.35), word = P.pre < 0.12 ? 'HIKE!' : fake ? 'HUT!' : el > 0.5 ? 'SET...' : '';
+    if (word){ const x = P.qb._sx, y = P.qb._sy - (P.qb._ss || 10)*3.6;
+      ctx.font = '900 15px system-ui'; const w = ctx.measureText(word).width + 18;
+      ctx.fillStyle = fake ? '#ffd54a' : 'rgba(255,255,255,.92)'; rrect(x - w/2, y - 13, w, 24, 8); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(x - 5, y + 11); ctx.lineTo(x, y + 18); ctx.lineTo(x + 5, y + 11); ctx.fill();
+      ctx.fillStyle = '#111'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(word, x, y); }
   }
   if (off && P.hot){ // label the hot routes
     for (const role in P.hot){ const p = byRole(P.off, role); if (!p || p._sx === undefined) continue;
@@ -2675,6 +2700,7 @@ function updatePlay(dt){
   if (!P || P.phase === 'over') return;
   if (P.phase === 'walk'){ updateWalk(dt); return; }
   if (P.phase === 'presnap'){
+    dtLast = dt;
     if (presnapHuman()){ P.pre = Math.max(P.pre, 0.4); return; }       // your offense snaps when you say so
     P.pre -= dt;
     if (!P.preChecked && P.pre < 0.35){ P.preChecked = true; preSnapFoul(); if (P.phase !== 'presnap') return; }
@@ -5567,7 +5593,7 @@ function hintText(){
   if (G.post) return (IN.hasPad || IN.touch ? 'Ⓐ' : 'Enter') + ' · skip to the final box score';
   if (!P || G.mode !== 'play') return '';
   if (P.phase === 'presnap' && humanAtLine('O')) return P.aud ? 'Pick a new play · ' + (IN.hasPad ? 'LB' : 'Z') + ' to cancel' : IN.touch ? 'Ⓐ SNAP · AUDIBLE button · Ⓧ Ⓨ Ⓑ TE change that receiver\'s route' : IN.hasPad ? 'Ⓐ snap · LB audible · Ⓧ Ⓨ Ⓑ RB change a receiver\'s route' : 'Enter snap · Z audible · 1 2 3 5 change a receiver\'s route';
-  if (P.phase === 'presnap' && humanAtLine('D')) return P.aud ? 'Pick a coverage · ' + (IN.hasPad ? 'LB' : 'Z') + ' to cancel' : IN.touch ? 'AUDIBLE button to change the coverage · Ⓐ switch player' : IN.hasPad ? 'LB defensive audible · Ⓐ switch player' : 'Z defensive audible · Q switch player';
+  if (P.phase === 'presnap' && humanAtLine('D')) return P.aud ? 'Pick a coverage · ' + (IN.hasPad ? 'LB' : 'Z') + ' to cancel' : IN.touch ? 'Wait for the snap — crossing the line early is offside · AUDIBLE · Ⓐ switch' : IN.hasPad ? 'Wait for the snap — crossing the line early is offside · LB audible · Ⓐ switch player' : 'Wait for the snap — crossing the line early is offside · Z audible · Q switch player';
   if (P.phase === 'kick' && P.kick.meter && P.kick.meter.stage < 2) return IN.hasPad || IN.touch ? 'Ⓐ to set power, Ⓐ again to aim' : 'Space to set power, Space again to aim';
   if (P.phase === 'dead' && canReplay()) return (IN.hasPad ? 'LB' : 'R') + ' · instant replay';
   const pad = IN.hasPad || IN.touch, h = P.human, b = P.ball, car = b.state === 'held' ? b.holder : null;
