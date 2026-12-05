@@ -6286,7 +6286,7 @@ async function netJoin(raw){
 function netWire(conn){
   conn.on('data', m => netRecv(m));
   conn.on('close', () => netLost());
-  conn.on('error', () => netLost());
+  conn.on('error', e => { console.warn('[net] connection error', e && (e.type || e.message || e)); netLost(); });
 }
 function netLost(){
   if (!NET.conn && !NET.send) return;
@@ -6296,9 +6296,14 @@ function netLost(){
 }
 function netSendCfg(){
   const cfg = JSON.stringify({league:S.league, a:S.ex.a, b:S.ex.b, qlen:S.qlen, diff:S.diff, weather:S.weather, penalties:S.penalties, seed:(Math.random()*4294967296) >>> 0});
-  const n = Math.ceil(cfg.length/16000);
-  for (let i = 0; i < n; i++) netSend({t:'cfg', i, n, s:cfg.slice(i*16000, (i + 1)*16000)});
   NET.cfgOut = cfg;
+  const CH = 8000, n = Math.ceil(cfg.length/CH); let i = 0;
+  const pump = () => {                                    // feed the rosters through a little at a time so the channel never overflows
+    if (!NET.conn && !NET.send) return;
+    const dc = NET.conn && NET.conn.dataChannel;
+    while (i < n){ if (dc && dc.bufferedAmount > 64000){ setTimeout(pump, 30); return; } netSend({t:'cfg', i, n, s:cfg.slice(i*CH, (i + 1)*CH)}); i++; }
+  };
+  pump();
 }
 function netRecv(m){
   if (!m || !m.t) return;
