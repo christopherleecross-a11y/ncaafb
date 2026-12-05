@@ -5201,8 +5201,8 @@ function drawKickCam(top, bottom, H){
     const sh = P3(b.x, b.y, 0), q = P3(b.x, b.y, Math.max(0, b.h + 0.2)); if (!q) return;
     if (sh){ ctx.fillStyle = 'rgba(0,0,0,.28)'; ctx.beginPath(); ctx.ellipse(sh[0], sh[1], 0.35*sh[2], 0.08*sh[2], 0, 0, Math.PI*2); ctx.fill(); }
     if (q[2] < 30){ ctx.fillStyle = 'rgba(255,255,255,.45)'; ctx.beginPath(); ctx.arc(q[0], q[1], Math.max(5, q[2]*0.42), 0, Math.PI*2); ctx.fill(); }   // a halo so a far-off ball stands out against the crowd
-    const tum = kickTumble();
-    drawBall(q[0], q[1], q[2]*1.15, Math.PI/2, 0, tum !== null ? Math.abs(Math.sin(tum)) : 0.7);
+    const tum = kickTumble(), pre = kickPrePose();
+    drawBall(q[0], q[1], q[2]*1.15, Math.PI/2, 0, pre ? pre.cam : tum !== null ? Math.abs(Math.sin(tum)) : 0.7);
   };
   if (ballBeyond){ ballDraw(); posts(); } else { posts(); ballDraw(); }
   // a little line in front: the holder and kicker as dark shapes at the bottom edge
@@ -5533,8 +5533,9 @@ function drawTV(top, bottom, H){
       const by = Math.max(-1, b.y), sb = s(by);
       ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.beginPath(); ctx.ellipse(PX(b.x, by), PY(by), 0.4*sb, 0.12*sb, 0, 0, Math.PI*2); ctx.fill();
       const lift = (b.h + 1.1)*sb*0.9;
-      const tum = kickTumble();
-      drawBall(PX(b.x, by), PY(by) - lift, sb*1.1, tum !== null ? tum : b.to ? (b.to.x >= b.from.x ? -0.35 : Math.PI + 0.35) : G.time*9, G.time*18);
+      const tum = kickTumble(), pre = kickPrePose();
+      if (pre) drawBall(PX(b.x, by), PY(by) - lift, sb*1.1, pre.ang, pre.spin);
+      else drawBall(PX(b.x, by), PY(by) - lift, sb*1.1, tum !== null ? tum : b.to ? (b.to.x >= b.from.x ? -0.35 : Math.PI + 0.35) : G.time*9, G.time*18);
     }
     // pass-target badges and controlled-player label
     if (HUMAN === P.off && (!NET.on || P.off === NET.me) && P.qb && b.state === 'held' && b.holder === P.qb && P.qb.human && !isRunPhase() && P.phase !== 'dead'){
@@ -6143,8 +6144,8 @@ function drawScene(){
     if (b.state === 'air' || b.state === 'kick' || b.state === 'loose'){
       ctx.fillStyle = 'rgba(0,0,0,.32)'; ctx.beginPath(); ctx.ellipse(X(b.x), Y(b.y), (0.42 - Math.min(0.2, b.h*0.01))*sc, 0.24*sc, 0, 0, Math.PI*2); ctx.fill();
       const lift = b.h*sc*0.45, grow = 1 + Math.min(0.6, b.h*0.025);
-      const tum = kickTumble();
-      drawBall(X(b.x), Y(b.y) - lift, sc*grow, b.to ? Math.atan2(b.to.y - b.from.y, b.to.x - b.from.x) : G.time*9, G.time*18, tum !== null ? Math.abs(Math.cos(tum)) : 1);
+      const tum = kickTumble(), pre = kickPrePose();
+      drawBall(X(b.x), Y(b.y) - lift, sc*grow, b.to ? Math.atan2(b.to.y - b.from.y, b.to.x - b.from.x) : G.time*9, pre ? pre.spin : G.time*18, pre ? pre.top : tum !== null ? Math.abs(Math.cos(tum)) : 1);
     }
     if (HUMAN === P.off && (!NET.on || P.off === NET.me) && P.qb && b.state === 'held' && b.holder === P.qb && P.qb.human && !isRunPhase() && P.phase !== 'dead'){
       for (const role in BADGE){
@@ -6263,8 +6264,15 @@ function drawBall(x, y, sc, ang, spin, stretch){
 // kicked balls (kickoffs, field goals, extra points, onside kicks, blocked kicks) go end over end; punts spiral
 function kickTumble(){
   const b = P && P.ball, k = P && P.kick;
-  if (!b || b.state !== 'kick' || !k || k.type === 'punt') return null;
+  if (!b || b.state !== 'kick' || !k || k.type === 'punt' || k.t < (k.kickAt || 0)) return null;     // only once the foot hits it
   return (k.t - k.kickAt)*(k.blocked ? 30 : 19)*(P.dir || 1);
+}
+// before the kick: the snap is a spiral back to the holder, then the ball sits point-down on the hold (or on the tee)
+function kickPrePose(){
+  const b = P && P.ball, k = P && P.kick;
+  if (!b || b.state !== 'kick' || !k || k.type === 'punt' || k.t >= (k.kickAt || 0)) return null;
+  if (k.snapT && k.t < k.snapT) return {ang:P.dir === 1 ? Math.PI : 0, spin:G.time*22, top:1, cam:0.35};
+  return {ang:-Math.PI/2 + 0.18*(P.dir || 1), spin:0, top:0.62, cam:1};
 }
 function drawPlayer(p, x, y, sc){
   const t = uniform(p.team), T0 = TM(p.team), r = 0.82*sc;
