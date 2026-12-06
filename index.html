@@ -67,6 +67,7 @@
   .card.sel{border-color:#ffd54a;box-shadow:0 0 0 3px rgba(255,213,74,.3)}
   .card canvas{width:100%;height:auto;border-radius:8px;display:block}
   .card b{display:block;margin-top:5px;font-size:16px}
+  table.ctl tr.ch td{padding-top:12px;font-weight:900;color:#ffd54a;letter-spacing:.04em;font-size:13px;text-transform:uppercase}
   .netwait{display:none;position:fixed;left:50%;top:38%;transform:translate(-50%,-50%);background:rgba(10,16,13,.92);border:2px solid #ffd54a;border-radius:14px;padding:18px 28px;color:#ffd54a;font:800 20px system-ui;z-index:30;text-align:center}
   .netwait.show{display:block}
   .netbox{max-width:760px;margin:14px auto 0;background:rgba(255,255,255,.06);border-radius:10px;padding:12px 14px;text-align:center}
@@ -149,24 +150,50 @@
       </div>
       <details>
         <summary>Controls</summary>
-        <table>
-          <tr><th></th><th>Xbox controller</th><th>Keyboard</th></tr>
+        <table class="ctl">
+          <tr><th></th><th>Controller</th><th>Keyboard</th></tr>
+          <tr class="ch"><td colspan="3">Everywhere</td></tr>
           <tr><td>Move</td><td>Left stick or D-pad</td><td>Arrow keys or WASD</td></tr>
           <tr><td>Sprint</td><td>RT (hold)</td><td>Shift (hold)</td></tr>
-          <tr><td>Pass (QB)</td><td>Ⓧ left WR · Ⓨ slot · Ⓑ right WR · Ⓐ running back · RB bumper tight end</td><td>1 · 2 · 3 · 4 · 5</td></tr>
-          <tr><td>Juke (ball carrier)</td><td>Ⓐ</td><td>Space</td></tr>
-          <tr><td>Stiff-arm · spin move (ball carrier)</td><td>Ⓧ · Ⓑ</td><td>E · C</td></tr>
+          <tr><td>Pause / box score</td><td>Menu button</td><td>Esc or P</td></tr>
+          <tr><td>Switch camera (TV / overhead)</td><td>View button (two squares)</td><td>V</td></tr>
+          <tr><td>Instant replay</td><td>LB after a play</td><td>R after a play</td></tr>
+          <tr class="ch"><td colspan="3">Calling plays</td></tr>
+          <tr><td>Pick a play</td><td>D-pad + Ⓐ</td><td>Arrows + Enter, or click</td></tr>
+          <tr><td>Next formation tab</td><td>RB bumper</td><td>E (Q goes back)</td></tr>
+          <tr><td>Flip the play</td><td>Ⓧ</td><td>F</td></tr>
+          <tr><td>Timeout</td><td>Ⓨ</td><td>T</td></tr>
+          <tr class="ch"><td colspan="3">Offense at the line</td></tr>
+          <tr><td>Snap the ball</td><td>Ⓐ</td><td>Enter or Space</td></tr>
+          <tr><td>Audible (cancel)</td><td>LB</td><td>Z</td></tr>
+          <tr><td>Hot route (change one receiver's route)</td><td>Ⓧ left WR · Ⓨ slot · Ⓑ right WR · RB tight end</td><td>1 · 2 · 3 · 5</td></tr>
+          <tr class="ch"><td colspan="3">Quarterback</td></tr>
+          <tr><td>Throw</td><td>Ⓧ left WR · Ⓨ slot · Ⓑ right WR · Ⓐ running back · RB tight end</td><td>1 · 2 · 3 · 4 · 5</td></tr>
+          <tr><td>Lead the pass</td><td>Hold the stick where you want the ball as you throw</td><td>Hold an arrow key as you throw</td></tr>
+          <tr><td>Bullet pass · lob</td><td>Hold RT · hold LB as you throw</td><td>Hold Shift · hold Z as you throw</td></tr>
+          <tr><td>Pump fake</td><td>LT</td><td>Q</td></tr>
+          <tr><td>Zone read: keep it</td><td>Ⓑ before the handoff</td><td>C</td></tr>
+          <tr><td>Speed option: pitch</td><td>Ⓨ</td><td>F</td></tr>
+          <tr><td>RPO: throw instead of handing off</td><td>The receiver's button before the handoff</td><td>The receiver's number</td></tr>
+          <tr><td>HB pass: throw it (as the back)</td><td>Ⓑ</td><td>3</td></tr>
+          <tr><td>Slide (quarterback running)</td><td>Ⓨ</td><td>F</td></tr>
+          <tr class="ch"><td colspan="3">Ball carrier</td></tr>
+          <tr><td>Juke</td><td>Ⓐ</td><td>Space</td></tr>
+          <tr><td>Stiff-arm · spin move</td><td>Ⓧ · Ⓑ</td><td>E · C</td></tr>
           <tr><td>Drive the pile when wrapped up</td><td>Tap Ⓐ</td><td>Tap Space</td></tr>
+          <tr class="ch"><td colspan="3">Defense</td></tr>
           <tr><td>Switch defender</td><td>Ⓐ</td><td>Q</td></tr>
           <tr><td>Dive tackle</td><td>Ⓑ</td><td>Space</td></tr>
-          <tr><td>Pick a play</td><td>D-pad + Ⓐ</td><td>Arrows + Enter, or click</td></tr>
-          <tr><td>Lead a pass</td><td>Hold the stick toward where you want the ball while you press the receiver's button</td><td>Hold an arrow key while you press 1–5</td></tr>
-          <tr><td>Flip the play</td><td>Ⓧ on the play-call screen</td><td>F</td></tr>
-          <tr><td>Timeout</td><td>Ⓨ on the play-call screen</td><td>T</td></tr>
+          <tr><td>Audible a coverage (at the line)</td><td>LB</td><td>Z</td></tr>
+          <tr><td>Don't jump offside</td><td>Stay behind the line until the snap</td><td></td></tr>
+          <tr class="ch"><td colspan="3">Kicking game</td></tr>
           <tr><td>Field goals &amp; punts</td><td>Ⓐ to set power, Ⓐ again to aim</td><td>Space, then Space again</td></tr>
-          <tr><td>Switch camera</td><td>View button (two squares)</td><td>V</td></tr>
-          <tr><td>Instant replay</td><td>LB after a play</td><td>R after a play</td></tr>
-          <tr><td>Pause / box score</td><td>Menu button</td><td>Esc or P</td></tr>
+          <tr><td>Fair catch (receiving a punt or kickoff)</td><td>Ⓨ while the ball is in the air (again to wave it off)</td><td>F</td></tr>
+          <tr><td>Block a kick</td><td>Rush around the edge, Ⓑ to dive at the ball</td><td>Space to dive</td></tr>
+          <tr class="ch"><td colspan="3">Two players, one computer</td></tr>
+          <tr><td>Player 1 · home team, yellow ring</td><td>First controller</td><td>Move WASD · Ⓐ F or Space · Ⓑ G · Ⓧ R · Ⓨ T · RB V · LB C · LT E · sprint Left Shift</td></tr>
+          <tr><td>Player 2 · away team, blue ring</td><td>Second controller</td><td>Move arrows · Ⓐ K or Enter · Ⓑ L · Ⓧ J · Ⓨ I · RB O · LB U · LT ; · sprint Right Shift or M</td></tr>
+          <tr><td>Hard count (offense, two players)</td><td>Ⓑ at the line</td><td>G / L</td></tr>
         </table>
         <p class="muted">On Xbox, menus use the pointer. During a game the controller works as a controller.</p>
       </details>
