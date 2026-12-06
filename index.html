@@ -3298,7 +3298,7 @@ function endPlay(kind, why, tackler){
       const c = Math.cos(car.face || 0), fs = Math.abs(c) > 0.3 ? Math.sign(c) : (car.fside || dirOf(car.team));
       const land = car.x + (car.fallBack ? -fs : fs)*(car.diveT > 0 ? 1.5 : 1.1);
       if ((land - car.x)*dirOf(car.team) > 0) sx = land;
-      if (ydOf(car.team, sx) >= 100 && ydOf(car.team, car.x) < 100){ kind = 'td'; P.deadT = 2.2; car.fallT = 0.001; say(pick(['He reaches it across the goal line!', 'Stretches the ball over the plane... touchdown!']), 0, 2); }
+      if (ydOf(car.team, sx) >= 100 && ydOf(car.team, car.x) < 100){ kind = 'td'; P.stretchTD = ydOf(car.team, sx) - 100; P.deadT = 2.2; car.fallT = 0.001; say(pick(['He reaches it across the goal line!', 'Stretches the ball over the plane... touchdown!']), 0, 2); }
     }
     P.result = {kind, team:car.team, x:sx, y:car.y, by:car, tackler, feetX:car.x};
     if (kind === 'td' && (G.tryTeam === null || G.tryTeam === undefined)) startCeleb(car);
@@ -3344,7 +3344,7 @@ function reviewCase(){
   const r = P.result; if (!r || P.isKick || G.demo) return null;
   const off = P.off;
   // the ball and the goal line
-  if (r.kind === 'td' && r.by && r.feetX !== undefined && ydOf(r.team, r.feetX) > 98.6 && ydOf(r.team, r.feetX) < 100.4)
+  if (r.kind === 'td' && P.stretchTD !== undefined && P.stretchTD < 0.35 && Math.random() < 0.6)       // only a reach that barely got the ball over
     return {what:'Did the ball break the plane?', field:'Touchdown', truth:'Touchdown', why:'the ball broke the plane before he was down'};
   if (r.kind === 'tackle' && r.team === off && ydOf(off, r.x) > 99.3 && ydOf(off, r.x) < 100)
     return {what:'Did the ball cross the goal line?', field:Math.random() < 0.3 ? 'Touchdown' : 'Down short of the goal line', truth:'Down short of the goal line', why:'the runner was down before the ball crossed the goal line'};
