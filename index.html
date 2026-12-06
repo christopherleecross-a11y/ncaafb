@@ -3453,14 +3453,14 @@ function afterPlay(){
 }
 function endQuarter(){
   if (G.quarter === 2){
-    G.quarter = 3; G.half = 2; G.clock = G.qlen; G.pendingKO = {team:G.firstRecv, from:35}; G.tos = [3,3]; G.lastRunoff = 0; G.runMode = 'snap';
+    G.quarter = 3; G.half = 2; G.clock = G.qlen; G.pendingKO = {team:G.firstRecv, from:35}; G.tos = [3,3]; G.lastRunoff = 0; G.runMode = 'snap'; G.pc = 25; G.pcNext = null;
     startHalftime(); return true;
   }
   if (G.quarter >= 4){
     if (G.score[0] !== G.score[1]){ gameOver(); return false; }
     startOT(); return true;
   }
-  G.quarter++; G.clock = G.qlen; G.runMode = 'snap'; flash('End of quarter ' + (G.quarter-1), '', 1.6); say('That is the end of the ' + ['', 'first', 'second', 'third'][G.quarter-1] + ' quarter. ' + scoreLine(), 0, 1); return true;
+  G.quarter++; G.clock = G.qlen; G.runMode = 'snap'; G.pc = 25; G.pcNext = null; /* a new quarter: fresh 25-second play clock */ flash('End of quarter ' + (G.quarter-1), '', 1.6); say('That is the end of the ' + ['', 'first', 'second', 'third'][G.quarter-1] + ' quarter. ' + scoreLine(), 0, 1); return true;
 }
 function setupPAT(t){
   G.poss = t; G.los = 97; G.ballY = FW/2; G.down = 1; G.toGo = 3;
@@ -3908,6 +3908,7 @@ function clap(){                                   // the huddle breaks
 function otWords(n){ return n <= 1 ? 'overtime' : n === 2 ? 'double overtime' : n === 3 ? 'triple overtime' : n === 4 ? 'quadruple overtime' : 'the ' + (['','','','','','fifth','sixth','seventh','eighth','ninth','tenth'][n] || n + 'th') + ' overtime'; }
 const otLabel = () => G.otP > 1 ? G.otP + 'OT' : 'OT';
 function startOT(){
+  G.pc = 25; G.pcNext = null;
   G.ot = true; G.quarter = 5; G.otP = 0; G.pendingKO = null; G.pendingPAT = null; G.lastRunoff = 0;
   const toss = Math.random() < 0.5 ? 0 : 1; G.otFirst = 1 - toss;                 // the toss winner defends first
   flash('OVERTIME', tname(toss) + ' wins the toss · will play defense first', 2.6);
