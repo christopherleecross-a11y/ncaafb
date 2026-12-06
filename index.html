@@ -670,7 +670,7 @@ const SKEY = 'gridironSaturday.v3';
 const REALRAND = Math.random;
 const NET = {on:false, role:null, me:0, peer:null, conn:null, code:'', f:0, lf:0, inL:{}, inR:{}, delay:4, acc:0, rand:null, stallT:0,
   pending:{pick:-1, tab:-1}, ck:{}, rck:{}, desync:-1, parts:[], saved:null, send:null, test:false, padPrev:{}, stick:{}};
-const NBTN = ['A','B','X','Y','LB','RBB','START','UP','DOWN','LEFT','RIGHT'];
+const NBTN = ['A','B','X','Y','LB','RBB','START','UP','DOWN','LEFT','RIGHT','LT'];
 let S = null;
 try { S = JSON.parse(localStorage.getItem(SKEY)); } catch(e){}
 if (!S || !Array.isArray(S.league) || S.league.length < 2) S = {league:defaultLeague(), ex:{a:teamIdx('Missouri'), b:teamIdx('Oklahoma'), human:1}, qlen:180, diff:'varsity', season:null, view:'tv'};
@@ -720,9 +720,9 @@ let HUMAN = -1, P = null;
 let TWO = false;
 const INP = [{mx:0, my:0, sprint:false, lob:false, hasPad:false, touch:false}, {mx:0, my:0, sprint:false, lob:false, hasPad:false, touch:false}], PPP = [new Set(), new Set()];
 const K2 = [
-  {move:{KeyA:[-1,0], KeyD:[1,0], KeyW:[0,-1], KeyS:[0,1]}, btn:{Space:'A', KeyF:'A', KeyG:'B', KeyR:'X', KeyT:'Y', KeyV:'RBB', KeyC:'LB'}, spr:['ShiftLeft'], lob:'KeyC'},
-  {move:{ArrowLeft:[-1,0], ArrowRight:[1,0], ArrowUp:[0,-1], ArrowDown:[0,1]}, btn:{Enter:'A', KeyK:'A', KeyL:'B', KeyJ:'X', KeyI:'Y', KeyO:'RBB', KeyU:'LB'}, spr:['ShiftRight', 'KeyM', 'Slash'], lob:'KeyU'}];
-const KEYLBL = [{A:'F', B:'G', X:'R', Y:'T', RB:'V', RBB:'V', LB:'C'}, {A:'K', B:'L', X:'J', Y:'I', RB:'O', RBB:'O', LB:'U'}];
+  {move:{KeyA:[-1,0], KeyD:[1,0], KeyW:[0,-1], KeyS:[0,1]}, btn:{Space:'A', KeyF:'A', KeyG:'B', KeyR:'X', KeyT:'Y', KeyV:'RBB', KeyC:'LB', KeyE:'LT'}, spr:['ShiftLeft'], lob:'KeyC'},
+  {move:{ArrowLeft:[-1,0], ArrowRight:[1,0], ArrowUp:[0,-1], ArrowDown:[0,1]}, btn:{Enter:'A', KeyK:'A', KeyL:'B', KeyJ:'X', KeyI:'Y', KeyO:'RBB', KeyU:'LB', Semicolon:'LT'}, spr:['ShiftRight', 'KeyM', 'Slash'], lob:'KeyU'}];
+const KEYLBL = [{A:'F', B:'G', X:'R', Y:'T', RB:'V', RBB:'V', LB:'C', LT:'E'}, {A:'K', B:'L', X:'J', Y:'I', RB:'O', RBB:'O', LB:'U', LT:';'}];
 const isHum = t => TWO ? (t === 0 || t === 1) : HUMAN === t;
 const isCPU = t => !TWO && HUMAN >= 0 && t !== HUMAN;
 const btnLbl = (t, b) => INP[t] && INP[t].hasPad ? (b === 'RBB' ? 'RB' : b) : KEYLBL[typeof NET !== 'undefined' && NET.on ? 0 : t][b];
@@ -1557,6 +1557,7 @@ function humanMove(p, dt){
   p.stam = spr ? Math.max(0, p.stam - dt*0.4) : Math.min(1, p.stam + dt*0.25);
 }
 function qbAI(p){
+  if (P.windup || p.pumpT > 0){ p.dvx *= 0.3; p.dvy *= 0.3; return; }
   const dir = P.dir, op = P.op;
   if (op.qbRun && P.t > (op.qbAt || 0.65)) P.qbScramble = true;
   if (P.qbScramble){ carrierAI(p); return; }
@@ -1605,6 +1606,7 @@ function defAI(p){
   const dir = P.dir, op = P.op;
   if (op.pa && P.t < 0.85 && p.pos === 'LB' && p.job !== 'rush'){ goto(p, P.lx + dir*2, p.y, 0.8); return; }
   const cov = covOf(p);
+  if (p.bite > 0 && P.ball.state === 'held'){ goto(p, p.x - dir*3.5, p.y + (P.qb.y - p.y)*0.15, 0.95); return; }    // bit on the pump fake
   if (P.readRole === p.role && !P.handed && P.ball.holder === P.qb){ const rb = byRole(P.off, op.carrier || 'RB'); if (P.readCrash) goto(p, op.speed ? rb.x : (P.qb.x + rb.x)/2, op.speed ? rb.y : (P.qb.y + rb.y)/2, 1); else goto(p, P.lx + dir*0.8, p.y + (P.qb.y - p.y)*0.15, 0.6); return; }
   if (p.job === 'rush'){ goto(p, P.qb.x, P.qb.y, 1); return; }
   if (p.job === 'spy'){ const rb = byRole(P.off, 'RB'); goto(p, rb.x + dir*1.5, rb.y, 0.95); return; }
@@ -2411,8 +2413,8 @@ function hint2(){
     if (P.phase === 'presnap' && !P.isKick) return t === P.off ? k('A') + ' snap · ' + k('B') + ' hard count · ' + k('LB') + ' audible' : 'creep up, don\'t jump · ' + k('A') + ' switch · ' + k('LB') + ' audible';
     if (P.phase === 'kick' && P.kick.type === 'fg' && t === P.def) return 'rush the kick · ' + k('B') + ' dive to block';
     if (P.phase === 'kick') return P.kick.meter && P.kick.meter.stage < 2 && t === P.off ? k('A') + ' kick' : t === P.def && P.ret && !P.kick.onside ? k('Y') + (P.fairSig ? ' wave off fair catch' : ' fair catch') : k('A') + ' switch';
-    if (h && car === h && (h === P.qb || h === P.passerOK) && t === P.off && !isRunPhase()) return !P.players.some(r => r.team === P.off && r.elig) ? (P.op.read && !P.handed ? k('B') + ' keep it' : 'handing off...') : 'throw: ' + k('X') + ' ' + k('Y') + ' ' + k('B') + ' ' + k('A') + ' ' + k('RB') + ' (receiver badges) · hold ' + k('LB') + ' lob';
-    if (h && car === h) return k('A') + ' juke · ' + k('X') + ' stiff arm · ' + k('B') + ' spin';
+    if (h && car === h && (h === P.qb || h === P.passerOK) && t === P.off && !isRunPhase()) return !P.players.some(r => r.team === P.off && r.elig) ? (P.op.read && !P.handed ? k('B') + ' keep it' : 'handing off...') : 'throw: ' + k('X') + ' ' + k('Y') + ' ' + k('B') + ' ' + k('A') + ' ' + k('RB') + ' (receiver badges) · ' + k('LT') + ' pump · hold ' + k('LB') + ' lob';
+    if (h && car === h) return (h.pos === 'QB' ? k('Y') + ' slide · ' : '') + k('A') + ' juke · ' + k('X') + ' stiff arm · ' + k('B') + ' spin';
     return k('A') + ' switch · ' + k('B') + ' dive';
   });
   if (NET.on) return 'You (' + tabbr(NET.me) + '): ' + part(NET.me);
@@ -2756,7 +2758,7 @@ function finishPostgame(){
   if (!G.post) return; G.post = null; G.replay = null; showFinal();
 }
 function drawPostBanner(){
-  if (!G.replay || !G.replay.hl) return;
+  if (!G.replay || !(G.replay.hl || G.replay.review)) return;
   const t = G.replay.label, w = Math.min(VW - 40, 560);
   ctx.fillStyle = 'rgba(10,16,13,.9)'; rrect(VW/2 - w/2, VH - 120, w, 40, 10); ctx.fill(); ctx.fillStyle = '#ffd54a'; ctx.fillRect(VW/2 - w/2, VH - 120, 6, 40);
   ctx.fillStyle = '#fff'; ctx.font = '900 17px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(t, VW/2, VH - 100, w - 30);
@@ -2875,10 +2877,12 @@ function humanActions(){
       if (P.phase !== 'live') return;
       if (P.op.read && !P.handed && hit('B', 'KeyC')){ P.wantKeep = true; return; }
       if (TOUCH.throwTo){ const r = TOUCH.throwTo; TOUCH.throwTo = null; if (r.elig){ throwTo(r, IN.mx, IN.my); return; } }
+      if (hit('LT', 'KeyQ')){ pumpFake(h); return; }
       for (const [pb, kc, role] of PASS_MAP){ if (hit(pb, kc)){ const r = byRole(P.off, role); if (r && r.elig) throwTo(r, IN.mx, IN.my); return; } }
       return;
     }
     if (h.wrapped) return;                                  // tapping A while wrapped up drives the pile (updateWrap)
+    if (h.pos === 'QB' && P.phase === 'live' && !(P.op.speed && !P.pitched) && hit('Y', 'KeyF')){ qbSlide(h); return; }
     if (hit('A', 'Space')) doJuke(h, 0);
     else if (hit('X', 'KeyE')) doStiff(h);
     else if (hit('B', 'KeyC')) doSpin(h);
@@ -2887,7 +2891,38 @@ function humanActions(){
   if (hit('A', 'KeyQ')) switchHuman();
   if (P.phase === 'live' && hit('B', 'Space')) doDive(h);
 }
-function throwTo(r, lx, ly){
+function pumpFake(qb){
+  if (P.windup || qb.pumpT > 0 || qb.throwT > 0) return;
+  qb.pumpT = 0.34; P.pumps = (P.pumps || 0) + 1;
+  for (const d of P.players){
+    if (d.team !== P.def || d.pos === 'DL' || dist(d, qb) > 24) continue;
+    const fool = 0.62 - ((d.r.awr || 70) - 60)*0.012 - (P.pumps - 1)*0.25;                   // smart defenders, and a second pump, bite less
+    if (Math.random() < fool) d.bite = rand(0.35, 0.6);
+  }
+  if (Math.random() < 0.4) say(pick(['Pump fake!', 'He pumps... ', 'Shows the throw, holds it.']), 0);
+}
+function qbSlide(qb){                                       // feet first: down where the slide begins, and nobody may hit him
+  if (qb.slideT > 0) return;
+  qb.slideT = 0.6; qb.slid = true; qb.kneel = false;
+  P.slideX = qb.x;
+  endPlay('tackle', 'slide'); qb.fallT = 0;
+  say(pick(['He slides down.', 'Gets down, smart play.', 'And he slides to protect himself.']), 1);
+}
+function throwTo(r, lx, ly){                              // start the throwing motion; the ball comes out a beat later (releaseThrow)
+  const b = P.ball, qb = b.holder;
+  if (!r || b.state !== 'held' || (qb !== P.qb && qb !== P.passerOK) || P.phase !== 'live' || P.windup) return;
+  if (ydOf(P.off, qb.x) > G.los + 0.3) return;
+  const mine = isHum(qb.team) && qb.human, bullet = mine && IN.sprint, lob = mine && !bullet && IN.lob;
+  P.windup = {r, lx, ly, t:0.1, mods:{bullet, lob}}; qb.throwT = 0.5; qb.pumpT = 0; qb.face = Math.atan2(r.y - qb.y, r.x - qb.x);
+  if (P.op.type !== 'pass') P.handed = true;
+}
+function windupTick(dt){
+  const w = P.windup; if (!w) return;
+  w.t -= dt; if (w.t > 0) return;
+  P.windup = null;
+  const b = P.ball; if (b.state === 'held' && (b.holder === P.qb || b.holder === P.passerOK) && P.phase === 'live') releaseThrow(w.r, w.lx, w.ly, w.mods);
+}
+function releaseThrow(r, lx, ly, mods){
   const b = P.ball, qb = b.holder;
   if (!r || b.state !== 'held' || (qb !== P.qb && qb !== P.passerOK) || P.phase !== 'live') return;
   if (P.op.type !== 'pass') P.op = Object.assign({}, P.op, {type:'pass'});
@@ -2895,7 +2930,7 @@ function throwTo(r, lx, ly){
   P.target = r;
   let pt = {x:r.x, y:r.y};
   for (let i = 0; i < 4; i++){ const d = Math.hypot(pt.x - qb.x, pt.y - qb.y), v = 17 + Math.min(7, d*0.15); pt = predictPos(r, d/v + 0.08); }
-  const mine = isHum(qb.team) && qb.human, bullet = mine && IN.sprint, lob = mine && !bullet && IN.lob;
+  const mine = isHum(qb.team) && qb.human, bullet = !!(mods && mods.bullet), lob = !!(mods && mods.lob);
   if (lx || ly){ const lead = lob ? 4.5 : 3.5; pt = {x: pt.x + (lx || 0)*lead, y: pt.y + (ly || 0)*lead}; }
   const d = Math.hypot(pt.x - qb.x, pt.y - qb.y);
   const [, press] = nearestOpp(qb);
@@ -2907,9 +2942,9 @@ function throwTo(r, lx, ly){
     else if (Math.random() < 0.07){ const a2 = Math.random()*Math.PI*2, k = rand(1.2, 2.6); to.x += Math.cos(a2)*k; to.y = clamp(to.y + Math.sin(a2)*k, -1, FW + 1); } }        // just off target
   if ((pt.y < 6 || pt.y > FW - 6) && Math.random() < 0.25){ const sgn = pt.y < FW/2 ? -1 : 1; to.y = sgn < 0 ? -rand(0.2, 0.9) : FW + rand(0.2, 0.9); }   // throw it where only he can catch it
   const dd = Math.hypot(to.x - qb.x, to.y - qb.y), v = (17 + Math.min(7, dd*0.15))*(bullet ? 1.25 : lob ? 0.8 : 1);
-  P.ball = {state:'air', holder:null, team:qb.team, from:{x:qb.x, y:qb.y}, to, t:0, T:dd/v + 0.08, x:qb.x, y:qb.y, h:1.5, peak:bullet ? 0.5 + dd*0.05 : lob ? 2 + dd*0.22 : 1 + dd*0.1, target:r, err:Math.hypot(to.x - pt.x, to.y - pt.y), bullet, lob};
+  P.ball = {state:'air', holder:null, team:qb.team, from:{x:qb.x - P.dir*0.15, y:qb.y}, to, t:0, T:dd/v + 0.08, x:qb.x - P.dir*0.15, y:qb.y, h:2.25, peak:bullet ? 0.5 + dd*0.05 : lob ? 2 + dd*0.22 : 1 + dd*0.1, target:r, err:Math.hypot(to.x - pt.x, to.y - pt.y), bullet, lob};
   if (mine && (bullet || lob)) P.throwKind = bullet ? 'BULLET' : 'TOUCH PASS';
-  P.thrown = true; P.passer = qb; qb.throwT = 0.5; qb.face = Math.atan2(to.y - qb.y, to.x - qb.x);   // the throwing motion (see drawPlayer)
+  P.thrown = true; P.passer = qb; if (!(qb.throwT > 0)) qb.throwT = 0.37; qb.face = Math.atan2(to.y - qb.y, to.x - qb.x);   // the throwing motion (see drawPlayer)
   checkTip(P.ball, qb);
 }
 
@@ -2981,7 +3016,7 @@ function resolveCatch(){
   } else if (bd && dD <= 1.3 && Math.random() < 0.07) intercept(bd);
   else incPI();
 }
-function caught(r){ P.ball = {state:'held', holder:r, x:r.x, y:r.y, h:0}; r.route = null; P.catcher = r; if (isHum(r.team)) setHuman(r); }
+function caught(r){ P.catchPt = {x:r.x, y:r.y}; P.ball = {state:'held', holder:r, x:r.x, y:r.y, h:0}; r.route = null; P.catcher = r; if (isHum(r.team)) setHuman(r); }
 function intercept(d){
   P.ball = {state:'held', holder:d, x:d.x, y:d.y, h:0};
   P.turnover = true; flash('INTERCEPTED!', d.name, 1.6); swell(0.12); annLive('int', d); fans(d.team, 0.9);
@@ -3099,6 +3134,9 @@ function timers(p, dt){
   if (p.toeT > 0) p.toeT -= dt;
   if (p.kickT > 0) p.kickT -= dt;
   if (p.throwT > 0) p.throwT -= dt;
+  if (p.pumpT > 0) p.pumpT -= dt;
+  if (p.bite > 0) p.bite -= dt;
+  if (p.slideT > 0) p.slideT -= dt;
 }
 
 // ================================================================== play loop & rules
@@ -3131,7 +3169,8 @@ function updatePlay(dt){
   if (P.phase === 'dead'){
     for (const p of P.players){ p.dvx = 0; p.dvy = 0; if (p.fallT > 0) p.fallT += dt; timers(p, dt); integrate(p, dt); }
     updateCeleb(dt);
-    P.deadT -= dt; if (P.deadT <= 0){ P.phase = 'over'; G.cel = null; resolvePlay(); }
+    if (P.reviewEnd && P.deadT < 0.6){ finishReview(); }
+    P.deadT -= dt; if (P.deadT <= 0){ if (!P.reviewed && startReview()) return; P.phase = 'over'; G.cel = null; resolvePlay(); }
     return;
   }
   P.t += dt;
@@ -3141,9 +3180,9 @@ function updatePlay(dt){
   if ((G.tryTeam === null || G.tryTeam === undefined) && !G.ot && !(P.kick && P.kick.pat)) G.clock = Math.max(0, G.clock - dt);
   for (const p of P.players) timers(p, dt);
   const op = P.op;
-  optionTick();
+  optionTick(); windupTick(dt);
   const hoT = op.handoff + (op.read && isHum(P.off) ? 0.3 : 0), carN = op.carrier ? byRole(P.off, op.carrier) : null;
-  if ((op.type === 'run' || op.flea) && !op.qbRun && !P.handed && P.ball.state === 'held' && P.ball.holder === P.qb && !P.thrown &&
+  if ((op.type === 'run' || op.flea) && !op.qbRun && !P.handed && !P.windup && P.ball.state === 'held' && P.ball.holder === P.qb && !P.thrown &&
       (P.t >= hoT || (carN && P.t >= op.handoff*0.5 && dist(carN, P.qb) < 1.4)) && !midHandoff(op)){
     const rb = byRole(P.off, op.carrier || 'RB');
     P.ball = {state:'held', holder:rb, x:rb.x, y:rb.y, h:0};
@@ -3173,7 +3212,7 @@ function endPlay(kind, why, tackler){
     // the ball is spotted where it ends up: a runner going down forward carries it about a yard past his feet
     // (a backward fall keeps his forward progress); stretched over the goal line, it's a touchdown
     let sx = car.x;
-    if (kind === 'tackle' && !(P.op && P.op.type === 'kneel') && !car.kneel){
+    if (kind === 'tackle' && !(P.op && P.op.type === 'kneel') && !car.kneel && !car.slid){
       const c = Math.cos(car.face || 0), fs = Math.abs(c) > 0.3 ? Math.sign(c) : (car.fside || dirOf(car.team));
       const land = car.x + (car.fallBack ? -fs : fs)*(car.diveT > 0 ? 1.5 : 1.1);
       if ((land - car.x)*dirOf(car.team) > 0) sx = land;
@@ -3215,6 +3254,43 @@ function recordStats(){
   const gain = Math.round(Math.min(100, ydOf(P.off, r.x)) - G.los), td = r.kind === 'td';
   if (P.catcher && P.passer){ const q = stat(P.passer), c = stat(P.catcher); q.pc++; q.py += gain; c.rec++; c.rey += gain; if (td){ q.ptd++; c.retd++; } }
   else if (r.by && !(r.by === P.qb && P.op.type === 'pass' && !P.qbScramble && ydOf(P.off, r.x) <= G.los)){ const s = stat(r.by); s.ra++; s.ry += gain; if (td) s.rtd++; }
+}
+// ================================================================== instant replay: the booth stops play on close calls
+// The game always knows what really happened; the officials on the field sometimes miss a close one, and the replay
+// official upstairs fixes it (or confirms it) before the result counts.
+function reviewCase(){
+  const r = P.result; if (!r || P.isKick || G.demo) return null;
+  const off = P.off;
+  // the ball and the goal line
+  if (r.kind === 'td' && r.by && r.feetX !== undefined && ydOf(r.team, r.feetX) > 98.6 && ydOf(r.team, r.feetX) < 100.4)
+    return {what:'Did the ball break the plane?', field:'Touchdown', truth:'Touchdown', why:'the ball broke the plane before he was down'};
+  if (r.kind === 'tackle' && r.team === off && ydOf(off, r.x) > 99.3 && ydOf(off, r.x) < 100)
+    return {what:'Did the ball cross the goal line?', field:Math.random() < 0.3 ? 'Touchdown' : 'Down short of the goal line', truth:'Down short of the goal line', why:'the runner was down before the ball crossed the goal line'};
+  // a catch at the sideline
+  const nearSide = y => y < 0.9 || y > FW - 0.9;
+  if (P.catchPt && P.catcher && nearSide(P.catchPt.y) && r.team === P.catcher.team)
+    return {what:'Was he in bounds for the catch?', field:Math.random() < 0.35 ? 'Incomplete pass' : (P.catcher.team === off ? 'Catch' : 'Interception'), truth:P.catcher.team === off ? 'Catch' : 'Interception', why:'he had a foot down in bounds with possession'};
+  if (r.kind === 'inc' && P.target && P.ball && P.ball.to && nearSide(P.ball.to.y) && Math.abs(P.ball.to.y - P.target.y) < 2 && Math.abs(P.ball.to.x - P.target.x) < 2)
+    return {what:'Did he get a foot down?', field:'Incomplete pass', truth:'Incomplete pass', why:'he came down out of bounds'};
+  // the line to gain: the spot is checked by the chains, not by replay (see the measurement)
+  return null;
+}
+function startReview(){
+  const c = reviewCase(); P.reviewed = true; if (!c) return false;
+  c.over = c.field !== c.truth; P.review = c;
+  P.phase = 'dead'; P.deadT = 9;
+  whistle(); flash('UNDER REVIEW', 'On the field: ' + c.field, 2.2);
+  say(pick(['Hold on, the replay official is taking a look at this one.', 'We are going upstairs. This play is under review.', 'They are going to review it.']), 0, 2);
+  if (P.rec && P.rec.length > 20) G.replay = {i:0, f:P.rec, review:true, label:'UNDER REVIEW · ' + c.what};
+  else { P.deadT = 2.2; P.reviewEnd = true; }
+  return true;
+}
+function finishReview(){
+  const c = P.review; if (!c) return;
+  P.reviewEnd = false; P.deadT = 1.8;
+  flash(c.over ? 'RULING OVERTURNED' : 'RULING CONFIRMED', c.truth, 2.4);
+  say('After review, ' + c.why + '. ' + (c.over ? 'The ruling on the field is overturned: ' : 'The ruling on the field is confirmed: ') + c.truth.toLowerCase() + '.', 0, 2);
+  if (c.over) try { fans(P.off, 0.6); } catch(e){}
 }
 function resolvePlay(){
   G.cc = {los:G.los, poss:G.poss, down:G.down};
@@ -4571,7 +4647,7 @@ function pollInput2(){
     let mx = 0, my = 0, spr = false, lob = false;
     if (gp){
       const B = i => !!(gp.buttons[i] && gp.buttons[i].pressed);
-      const names = {0:'A',1:'B',2:'X',3:'Y',4:'LB',5:'RBB',8:'BACK',9:'START',12:'UP',13:'DOWN',14:'LEFT',15:'RIGHT'};
+      const names = {0:'A',1:'B',2:'X',3:'Y',4:'LB',5:'RBB',6:'LT',8:'BACK',9:'START',12:'UP',13:'DOWN',14:'LEFT',15:'RIGHT'};
       for (const k in names){ const on = B(+k); if (on && !pv[k]) st.add(names[k]); pv[k] = on; }
       let ax = gp.axes[0] || 0, ay = gp.axes[1] || 0; const m = Math.hypot(ax, ay);
       if (m < 0.22){ ax = 0; ay = 0; } else if (m > 1){ ax /= m; ay /= m; }
@@ -4601,7 +4677,7 @@ function pollInput(){
   let mx = 0, my = 0, spr = false;
   if (gp){
     const B = i => !!(gp.buttons[i] && gp.buttons[i].pressed);
-    const names = {0:'A',1:'B',2:'X',3:'Y',4:'LB',5:'RBB',8:'BACK',9:'START',12:'UP',13:'DOWN',14:'LEFT',15:'RIGHT'};
+    const names = {0:'A',1:'B',2:'X',3:'Y',4:'LB',5:'RBB',6:'LT',8:'BACK',9:'START',12:'UP',13:'DOWN',14:'LEFT',15:'RIGHT'};
     for (const k in names){ const now = B(+k); if (now && !padPrev[k]) pp.add(names[k]); padPrev[k] = now; }
     let ax = gp.axes[0] || 0, ay = gp.axes[1] || 0;
     const m = Math.hypot(ax, ay);
@@ -5878,7 +5954,7 @@ function drawPlayerTV(p, x, y, s){
     if (p.stam < 0.99){ ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(x - 25*u, y - 118*u, 50*u, 5); ctx.fillStyle = hcol(p); ctx.fillRect(x - 25*u, y - 118*u, 50*u*p.stam, 5); } }
   // which way is he facing on screen? (+y in field space points at the camera)
   { const sn = Math.sin(p.face || 0);
-    if (dive || down || celeb || p.wrapped || p.stiffT > 0 || p.toeT > 0 || p.kneel || p.kickT > 0 || p.throwT > 0) p.fv = 's';
+    if (dive || down || celeb || p.wrapped || p.stiffT > 0 || p.toeT > 0 || p.kneel || p.kickT > 0 || p.throwT > 0 || p.pumpT > 0 || p.slideT > 0) p.fv = 's';
     else if (Math.abs(sn) > 0.72) p.fv = sn > 0 ? 'f' : 'b';
     else if (Math.abs(sn) < 0.5 || !p.fv) p.fv = 's'; }
   if (p.fv === 'f' || p.fv === 'b'){ drawPlayerFB(p, x, y, s, u, t, p.fv === 'f', pants, helmet, mask, carrying, spd, cheerB); return; }
@@ -5888,7 +5964,8 @@ function drawPlayerTV(p, x, y, s){
   else if (down){ const e = fall > 0 ? fall*fall*(3 - 2*fall) : 1; ctx.rotate((p.fallBack ? -1 : 1)*fd*1.5*e); ctx.translate(0, 10*u*e); }
   else if (p.wrapped) ctx.rotate(fd*0.32);
   else if (p.toeT > 0) ctx.rotate(-fd*0.3);
-  else if (p.throwT > 0){ const w = 1 - p.throwT/0.5, e = w < 0.2 ? 0 : Math.min(1, (w - 0.2)/0.45); ctx.rotate(fd*(-0.14 + 0.36*e*e*(3 - 2*e))); }   // leans back, then drives forward through the release
+  else if (p.slideT > 0){ const e = Math.min(1, (0.6 - p.slideT)/0.18); ctx.rotate(-fd*1.2*e); ctx.translate(0, 12*u*e); }                // feet-first slide
+  else if (throwW(p) >= 0){ const w = throwW(p), e = w < 0.2 ? 0 : Math.min(1, (w - 0.2)/0.45); ctx.rotate(fd*(-0.14 + 0.36*e*e*(3 - 2*e))); }   // leans back, then drives forward through the release
   else if (p.stumbleT > 0) ctx.rotate(fd*(0.38 + Math.sin(G.time*22)*0.08));
   else if (spd > 3) ctx.rotate(fd*0.12);
   ctx.scale(fd, 1); ctx.lineCap = 'round';
@@ -5900,7 +5977,8 @@ function drawPlayerTV(p, x, y, s){
     let th, kb;
     if (dive || down){ th = sgn*0.15; kb = 0.2; }
     else if (kneel){ if (sgn > 0){ th = 1.25; kb = 1.25; } else { th = -0.12; kb = 1.45; } }      // front foot planted, back knee on the turf
-    else if (p.throwT > 0){ const w = 1 - p.throwT/0.5, e = Math.min(1, w/0.35); if (sgn > 0){ th = 0.15 + 0.4*e; kb = 0.25 - 0.15*e; } else { th = -0.15 - 0.3*e; kb = 0.2 + 0.4*e; } }
+    else if (p.slideT > 0){ th = sgn > 0 ? 1.3 : 0.9; kb = sgn > 0 ? 0.1 : 1.2; }
+    else if (throwW(p) >= 0){ const w = throwW(p), e = Math.min(1, w/0.35); if (sgn > 0){ th = 0.15 + 0.4*e; kb = 0.25 - 0.15*e; } else { th = -0.15 - 0.3*e; kb = 0.2 + 0.4*e; } }
     else if (p.kickT > 0){ const w = 1 - p.kickT/0.38; if (sgn > 0){ th = -0.8 + w*2.7; kb = 0.9*(1 - w) + 0.05; } else { th = 0.08; kb = 0.05; } }   // the kicking leg swings through
     else { const ph = p.stride + (sgn > 0 ? 0 : Math.PI); th = Math.sin(ph)*amp*1.05; kb = 0.12 + (Math.max(0, Math.cos(ph))*1.5 + 0.25)*(amp/0.75); }
     const kx = sgn*1.5*u + Math.sin(th)*L1, ky = hipY + Math.cos(th)*L1;
@@ -5932,7 +6010,7 @@ function drawPlayerTV(p, x, y, s){
       ctx.font = '900 ' + (6.5*u) + 'px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = t.num; ctx.fillText(String(p.num), 0, 0); ctx.restore(); }
     ctx.fillStyle = front ? glove : shade(glove, -0.2); ctx.beginPath(); ctx.ellipse(hx, hy, 4.6*u, 5.4*u, -fa, 0, Math.PI*2); ctx.fill();  // glove
   };
-  const thw = p.throwT > 0 ? 1 - p.throwT/0.5 : -1;
+  const thw = throwW(p);
   if (thw >= 0) arm(thw < 0.25 ? 1.75 : 1.75 - (thw - 0.25)*2.4, false, 0.35 + Math.max(0, thw - 0.25)*1.4);
   else if (celeb || cheerB) arm(Math.PI*0.88, false, 0.1); else if (dive) arm(2.4, false, 0.15); else if (p.stiffT > 0) arm(1.5, false, 0.02); else if (p.wrapped && !carrying) arm(1.25, false, 0.5); else arm(-a*1.2, false);
   // torso / jersey
@@ -6254,8 +6332,8 @@ function hintText(){
   if (P.phase === 'kick' && P.kick.type === 'fg' && HUMAN === P.def && P.human) return 'Rush the kick! ' + (pad ? 'Ⓑ' : 'Space') + ' dives to block it · ' + (pad ? 'RT' : 'Shift') + ' sprint';
   if (P.phase === 'kick') return P.human === P.ret ? 'The returner gets under the ball — you take over when it lands' : (pad ? 'Ⓐ switch player · RT sprint' : 'Q switch player · Shift sprint');
   if (h && car === h && h === P.qb && h.team === P.off && !isRunPhase())
-    return IN.touch ? 'Tap a receiver to throw to him, or use the buttons · left thumb moves the QB' : pad ? 'Pass: Ⓧ left WR · Ⓨ slot · Ⓑ right WR · Ⓐ RB · RB TE · hold RT bullet · hold LB lob · stick leads' : 'Pass: 1 left WR · 2 slot · 3 right WR · 4 RB · 5 TE · Shift sprint · arrows/WASD move';
-  if (h && car === h) return pad ? 'Ⓐ juke · RT sprint' : 'Space juke · Shift sprint';
+    return IN.touch ? 'Tap a receiver to throw to him, or use the buttons · left thumb moves the QB' : pad ? 'Pass: Ⓧ left WR · Ⓨ slot · Ⓑ right WR · Ⓐ RB · RB TE · LT pump fake · hold RT bullet · hold LB lob' : 'Pass: 1 left WR · 2 slot · 3 right WR · 4 RB · 5 TE · Shift sprint · arrows/WASD move · Q pump fake';
+  if (h && car === h) return (h.pos === 'QB' ? (pad ? 'Ⓨ slide · ' : 'F slide · ') : '') + (pad ? 'Ⓐ juke · RT sprint' : 'Space juke · Shift sprint');
   return pad ? 'Ⓐ switch player · Ⓑ dive tackle · RT sprint · Menu pause' : 'Q switch player · Space dive tackle · Shift sprint · Esc pause';
 }
 // stretch < 1 foreshortens the long axis: a ball tumbling end over end toward or away from the camera
@@ -6274,6 +6352,10 @@ function drawBall(x, y, sc, ang, spin, stretch){
   ctx.restore();
 }
 // kicked balls (kickoffs, field goals, extra points, onside kicks, blocked kicks) go end over end; punts spiral
+function throwW(p){                                       // 0..1 through the throwing motion; a pump fake goes to the release point and back
+  if (p.pumpT > 0){ const u = 1 - p.pumpT/0.34; return 0.3*(1 - Math.abs(u*2 - 1)); }
+  return p.throwT > 0 ? 1 - p.throwT/0.5 : -1;
+}
 function kickTumble(){
   const b = P && P.ball, k = P && P.kick;
   if (!b || b.state !== 'kick' || !k || k.type === 'punt' || k.t < (k.kickAt || 0)) return null;     // only once the foot hits it
@@ -6409,7 +6491,7 @@ function recordFrame(dt){
 }
 function canReplay(){ return !G.demo && P && P.rec && P.rec.length > 15 && ((G.mode === 'play' && P.phase === 'dead') || G.mode === 'call'); }
 function startReplay(){ if (!canReplay()) return; G.replay = {i:0, f:P.rec, wasCall:G.mode === 'call'}; if (G.replay.wasCall) show('playcall', false); }
-function endReplay(){ const r = G.replay; G.replay = null; if (r && r.hl){ nextHighlight(); return; } if (r && r.wasCall) show('playcall', true); }
+function endReplay(){ const r = G.replay; G.replay = null; if (r && r.review){ finishReview(); return; } if (r && r.hl){ nextHighlight(); return; } if (r && r.wasCall) show('playcall', true); }
 function step(dt){
   pollInput();
   if (G.replay){
@@ -6564,7 +6646,7 @@ function netPoll(){
   const st = new Set(), now = performance.now(); let mx = 0, my = 0, spr = false, lob = false;
   if (gp){
     const B = i => !!(gp.buttons[i] && gp.buttons[i].pressed);
-    const names = {0:'A',1:'B',2:'X',3:'Y',4:'LB',5:'RBB',8:'BACK',9:'START',12:'UP',13:'DOWN',14:'LEFT',15:'RIGHT'};
+    const names = {0:'A',1:'B',2:'X',3:'Y',4:'LB',5:'RBB',6:'LT',8:'BACK',9:'START',12:'UP',13:'DOWN',14:'LEFT',15:'RIGHT'};
     for (const k in names){ const on = B(+k); if (on && !NET.padPrev[k]) st.add(names[k]); NET.padPrev[k] = on; }
     let ax = gp.axes[0] || 0, ay = gp.axes[1] || 0; const m = Math.hypot(ax, ay);
     if (m < 0.22){ ax = 0; ay = 0; } else if (m > 1){ ax /= m; ay /= m; }
