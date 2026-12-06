@@ -115,6 +115,7 @@
     <section id="secMain">
       <div class="menu">
         <button class="mbtn" id="goEx"><b>Exhibition</b><small>Any two teams, one game</small></button>
+        <button class="mbtn" id="goBowl"><b>Bowl Season</b><small>This year's real bowl games and the College Football Playoff</small></button>
         <button class="mbtn" id="goSeason"><b>Season</b><small>12 games, title game, then bowls and the playoff</small></button>
         <button class="mbtn" id="goTeams"><b>Teams &amp; Rosters</b><small>Names, colors, players, ratings</small></button>
       </div>
@@ -241,6 +242,11 @@
       <button class="you" id="exW" style="max-width:520px;display:block;margin:14px auto 0">Watch: the computer plays both teams</button>
       <button class="big" id="exStart">KICK OFF</button>
       <div class="hint">Controller: D-pad to move · ◀ ▶ change a team · Ⓐ select · Ⓧ switch your team or watch · Ⓑ back</div>
+    </section>
+
+    <section id="secBowl" hidden>
+      <button class="back" data-back>‹ Main menu</button>
+      <div id="bowlBody"></div>
     </section>
 
     <section id="secSeason" hidden>
@@ -633,8 +639,9 @@ const HELMETS = {'Missouri':'#111111','Texas':'#ffffff','Ohio State':'#a7b1b7','
   'Tennessee':'#ffffff','Texas A&M':'#ffffff','Iowa':'#111111','Wisconsin':'#ffffff','Nebraska':'#ffffff','Purdue':'#cfb991','Florida State':'#ceb888',
   'Miami':'#ffffff','Clemson':'#ffffff','Navy':'#c5b783','Army':'#d4bf91','Colorado':'#111111','Cincinnati':'#111111','Kansas State':'#a3a3a3','Vanderbilt':'#111111'};
 // College Football Playoff committee rankings, Dec. 1, 2026 (fifth ranking of the season)
-const CFP_RANK = ['Georgia','Utah','Texas','Notre Dame','Tennessee','Miami','Wake Forest','BYU','Texas Tech','Iowa','Indiana','USC','Alabama','UCLA',
-  'Oklahoma','Arizona','Oregon','Houston','Florida','Ohio State','Ole Miss','Washington','Auburn','Kentucky','Wisconsin'];
+// final CFP selection committee top 25, Selection Sunday, Dec. 6, 2026
+const CFP_RANK = ['Georgia','Utah','Notre Dame','Wake Forest','Texas','Tennessee','Miami','BYU','Indiana','Texas Tech','Iowa','USC','Alabama','Oklahoma',
+  'UCLA','Arizona','Oregon','Houston','Florida','Ohio State','Ole Miss','Washington','Auburn','Kentucky','Wisconsin'];
 const rankLevel = r => Math.round(90 - (r - 1)*0.42);
 // No. 1 plays like a 90, No. 25 like an 80; unranked teams top out at 79. Shifts every player's ratings by the change.
 function applyRankings(league){
@@ -676,7 +683,7 @@ function applyUnits(league){
   }
   return league;
 }
-const ROSTER_VER = 16;
+const ROSTER_VER = 17;
 const B12_REAL = ["Arizona", "Arizona State", "Baylor", "BYU", "Cincinnati", "Colorado", "Houston", "Iowa State", "Kansas", "Kansas State", "Oklahoma State", "TCU", "Texas Tech", "UCF", "Utah", "West Virginia"];
 const B10_REAL = ["Illinois", "Indiana", "Iowa", "Maryland", "Michigan", "Michigan State", "Minnesota", "Nebraska", "Northwestern", "Ohio State", "Oregon", "Penn State", "Purdue", "Rutgers", "UCLA", "USC", "Washington", "Wisconsin"];
 const ACC_REAL = ["Boston College", "California", "Clemson", "Duke", "Florida State", "Georgia Tech", "Louisville", "Miami", "NC State", "North Carolina", "Pitt", "SMU", "Stanford", "Syracuse", "Virginia", "Virginia Tech", "Wake Forest"];
@@ -729,6 +736,7 @@ if ((S.rv || 0) < ROSTER_VER){
     if ((S.rv || 0) < 15){ UNIT_ADJ = {Oklahoma:[0, 0, 1, -1], Missouri:[-1, 1, 0, 0]}; applyUnits(S.league); }
     UNIT_ADJ = keep; }
   if ((S.rv || 0) < 16) applyRankings(S.league);          // Dec. 1 CFP rankings: re-level by the change in rank
+  if ((S.rv || 0) < 17) applyRankings(S.league);          // final rankings, Dec. 6
   for (const t of S.league) if (!t.hc) t.hc = HELMETS[t.name] || t.c1;
   const LG = S.league;
   if (S.ex && LG[S.ex.a] && LG[S.ex.a].name === 'Oklahoma' && LG[S.ex.b] && LG[S.ex.b].name === 'Missouri'){ S.ex = {a:S.ex.b, b:S.ex.a, human:S.ex.human === 2 ? 2 : S.ex.human >= 0 ? 1 - S.ex.human : -1}; }
@@ -857,6 +865,13 @@ const DOWNW = ['', 'First', 'Second', 'Third', 'Fourth'];
 function annIntro(){
   const h = G.tm[0], a = G.tm[1], rh = gameRank(0), ra = gameRank(1);
   const nm = (t, r) => (r ? 'number ' + r + ' ' : '') + t.name, cap = x => x.charAt(0).toUpperCase() + x.slice(1);
+  if (G.ctx && G.ctx.type === 'bowl'){
+    const bw = bowlById(G.ctx.bowl) || [], nmB = bw[2] || 'bowl game', r1 = nmB === 'CFP First Round';
+    say(r1 ? 'Welcome to ' + G.ctx.site + ' in ' + G.ctx.city + ' for the first round of the College Football Playoff. ' + cap(nm(a, ra)) + ' visits ' + nm(h, rh) + ', and the winner moves on.'
+           : 'Welcome to the ' + nmB + (nmB === 'National Championship' ? ' game' : '') + ', live from ' + G.ctx.site + ' in ' + G.ctx.city + '. ' + cap(nm(h, rh)) + ' and ' + nm(a, ra) + (bw[9] ? ', with a spot in the ' + (bw[9] === 'CFP Quarterfinal' ? 'semifinals' : bw[9] === 'CFP Semifinal' ? 'national championship game' : 'record books') + ' on the line.' : '.'), 0, 1);
+    say(pick(['Both fan bases traveled well. The place is split right down the middle.', 'Bowl season. There is nothing quite like it.', 'Weeks of preparation for this one, Gus.']), 1, 1);
+    return;
+  }
   if (G.ctx && G.ctx.site === 'Cotton Bowl'){
     say('Welcome to the Cotton Bowl in Dallas, in the middle of the State Fair of Texas, for the ' + G.ctx.rivalry + '. ' + cap(nm(a, ra)) + ' and ' + nm(h, rh) + ', and the stadium is split right down the 50.', 0, 1);
     say(pick(['Half crimson, half burnt orange. There is nothing else like it in college football.', 'The Golden Hat is on the line today.']), 1, 1);
@@ -2221,8 +2236,9 @@ function drawRedRiverMid(PX, PY, s, paintFlat){
   circ(1, Math.PI/2, Math.PI*1.5); ctx.fillStyle = a.c1; ctx.fill();          // left half: team 0 (their end zone is on the left)
   circ(1, -Math.PI/2, Math.PI/2); ctx.fillStyle = b.c1; ctx.fill();
   ctx.strokeStyle = '#ffffff'; ctx.lineWidth = Math.max(1, s(FW/2)*0.12); ctx.beginPath(); ctx.moveTo(PX(60, FW/2 - R), PY(FW/2 - R)); ctx.lineTo(PX(60, FW/2 + R), PY(FW/2 + R)); ctx.stroke();
-  paintFlat('RED RIVER', 60, FW/2 - 1.3, 1, 2.1, '#ffffff', '900', R*1.75);
-  paintFlat('RIVALRY', 60, FW/2 + 1.6, 1, 1.5, '#ffffff', '900', R*1.4);
+  const c = G.ctx || {}, t1 = c.mid1 || 'RED RIVER', t2 = c.mid1 ? (c.mid2 || '') : 'RIVALRY';
+  paintFlat(t1, 60, FW/2 - (t2 ? 1.3 : 0), 1, t1.length > 11 ? 1.5 : 2.1, '#ffffff', '900', R*1.75);
+  if (t2) paintFlat(t2, 60, FW/2 + 1.6, 1, t2.length > 11 ? 1.1 : 1.5, '#ffffff', '900', R*1.4);
 }
 // the Texas Star Ferris wheel at Fair Park, peeking over the stands
 function drawTexasStar(top, standTop, night){
@@ -2815,6 +2831,11 @@ function celebHop(p){ const c = G.cel; if (!c || c.p !== p) return 0; if (c.kind
 function buildTicker(){
   G.tick = null; if (G.demo) return;
   const items = [], s = S.season, mine = new Set(G.tid);
+  if (G.ctx && G.ctx.type === 'bowl'){                     // around the bowls: final scores where they've been played, otherwise a projection
+    for (const b of BOWL_LIST){ if (b[0] === G.ctx.bowl) continue; const t = bowlTeams(b), r = bowlRes(b[0]); if (!t || mine.has(t[0]) || mine.has(t[1])) continue;
+      items.push({h:t[0], a:t[1], f:r ? r.s : simGame(t[0], t[1]), done:!!r, off:r ? 0 : Math.random()*0.25}); if (items.length >= 14) break; }
+    G.tick = {items, x:0}; return;
+  }
   if (G.ctx && G.ctx.type === 'season' && s && s.week < s.sched.length){
     for (const g of s.sched[s.week]){ if (mine.has(g.h) || mine.has(g.a)) continue; if (!g.s) g.s = simGame(g.h, g.a); items.push({h:g.h, a:g.a, f:g.s}); }
   }
@@ -2845,7 +2866,7 @@ function drawTicker(y0, h){
   const drawAll = x0 => {
     let x = x0;
     for (const it of T.items){
-      const f = clamp((pr - (it.off || 0))/(1 - (it.off || 0)), 0, 1), fin = f >= 1;
+      const f = it.done ? 1 : clamp((pr - (it.off || 0))/(1 - (it.off || 0)), 0, 1), fin = f >= 1;
       const sc = fin ? it.f.slice() : it.f.map(v => Math.min(v, Math.round(v*f/3.5)*3.5 | 0));
       const st = fin ? 'FINAL' : f <= 0 ? 'PREGAME' : 'Q' + Math.min(4, 1 + Math.floor(f*4));
       x = team(x, it.a, sc[1], sc[1] > sc[0], fin);
@@ -4145,8 +4166,8 @@ function siteFor(a, b){
 }
 function beginGame(a, b, human, ctx){
   G.uniC = {};
-  ctx = Object.assign({}, ctx || {}, siteFor(a, b) || {});
-  ctx.trophy = trophyFor(a, b);
+  ctx = ctx && ctx.type === 'bowl' ? Object.assign({}, ctx) : Object.assign({}, ctx || {}, siteFor(a, b) || {});
+  ctx.trophy = ctx.type === 'bowl' ? null : trophyFor(a, b);
   ensureAudio(); startCrowd(); setCrowd(true); setEmu('gamepad');
   D = DIFF[S.diff] || DIFF.varsity;
   G.tid = [a, b]; G.tm = [L()[a], L()[b]];
@@ -4192,11 +4213,15 @@ function gameOver(){
     recordUserGame(res);
     sub = seasonStatusLine();
   }
+  if (G.ctx.type === 'bowl' && G.ctx.bowl && a !== b){
+    S.bowls = S.bowls || {}; S.bowls[G.ctx.bowl] = {h:G.tid[0], a:G.tid[1], s:[a, b]}; saveS();
+    const bw = bowlById(G.ctx.bowl); sub = tname(a > b ? 0 : 1) + ' wins the ' + (bw ? bw[2] : 'bowl') + (G.ctx.bowl === 'natl' ? ' and the national championship!' : '');
+  }
   $('overTitle').textContent = t;
   if (a !== b) setTimeout(() => bandPlay(a > b ? 0 : 1, 'full'), 1800);
   $('finalScore').textContent = tabbr(0) + ' ' + a + '  –  ' + b + ' ' + tabbr(1);
   $('overSub').textContent = sub;
-  $('againBtn').textContent = G.ctx.type === 'season' ? 'Continue season' : 'Back to menu';
+  $('againBtn').textContent = G.ctx.type === 'season' ? 'Continue season' : G.ctx.type === 'bowl' ? 'Back to bowl season' : 'Back to menu';
   startPostgame();
 }
 function showFinal(){
@@ -4343,7 +4368,136 @@ function finishWeek(){
   saveS();
 }
 // ---------------------------------------------------------------- postseason: 12-team playoff + bowls
-const BOWLS = ['Pinnacle Bowl', 'Magnolia Bowl', 'Harbor Lights Bowl', 'Frontier Bowl', 'Red Mesa Bowl', 'Evergreen Bowl', 'Bayou Classic Bowl', 'Prairie Bowl', 'Gulf Coast Bowl', 'Copper Canyon Bowl', 'Twin Rivers Bowl', 'Lakeshore Bowl'];
+const BOWLS = ['Citrus Bowl', 'Alamo Bowl', 'Las Vegas Bowl', 'Gator Bowl', 'Holiday Bowl', 'Pop-Tarts Bowl', 'Music City Bowl', 'ReliaQuest Bowl', 'Sun Bowl', 'Texas Bowl', 'Liberty Bowl', 'Independence Bowl'];
+
+// ================================================================== bowl season 2026-27 (matchups announced Dec. 6, 2026)
+// [id, date, bowl, stadium, city, team listed first, record, other team, record]. CFP games name their feeder games instead.
+const BOWL_LIST = [
+  ['salute', 'Dec. 15', 'Salute to Veterans Bowl', 'Cramton Bowl', 'Montgomery, Ala.', 'Kennesaw State', '6-6', 'Tulsa', '7-5'],
+  ['ffc', 'Dec. 15', 'Frisco Football Classic', 'Ford Center at The Star', 'Frisco, Texas', 'North Texas', '8-5', 'Buffalo', '9-4'],
+  ['gasparilla', 'Dec. 18', 'Gasparilla Bowl', 'Raymond James Stadium', 'Tampa, Fla.', 'Alabama', '9-3', 'Cincinnati', '6-6'],
+  ['cfp1', 'Dec. 18', 'CFP First Round', 'LaVell Edwards Stadium', 'Provo, Utah', 'BYU', '10-2', 'Indiana', '11-2'],
+  ['cfp2', 'Dec. 19', 'CFP First Round', 'Neyland Stadium', 'Knoxville, Tenn.', 'Tennessee', '10-2', 'Iowa', '10-2'],
+  ['cfp3', 'Dec. 19', 'CFP First Round', 'Darrell K Royal-Texas Memorial Stadium', 'Austin, Texas', 'Texas', '10-3', 'Boise State', '11-2'],
+  ['cfp4', 'Dec. 19', 'CFP First Round', 'Hard Rock Stadium', 'Miami Gardens, Fla.', 'Miami', '11-2', 'Texas Tech', '11-2'],
+  ['potato', 'Dec. 21', 'Famous Idaho Potato Bowl', 'Albertsons Stadium', 'Boise, Idaho', 'Western Michigan', '8-4', 'Texas State', '7-5'],
+  ['prbowl', 'Dec. 22', 'Puerto Rico Bowl', 'Juan Ramón Loubriel Stadium', 'Bayamón, Puerto Rico', 'Delaware', '6-6', 'Miami (OH)', '8-4'],
+  ['cure', 'Dec. 22', 'Cure Bowl', 'Acrisure Bounce House', 'Orlando, Fla.', 'Georgia Southern', '9-4', 'Toledo', '11-2'],
+  ['indep', 'Dec. 22', 'Independence Bowl', 'Independence Stadium', 'Shreveport, La.', 'Washington', '8-4', 'Arizona State', '6-6'],
+  ['nola', 'Dec. 23', 'New Orleans Bowl', 'Caesars Superdome', 'New Orleans', 'Louisiana', '9-3', 'Jacksonville State', '10-3'],
+  ['armed', 'Dec. 23', 'Armed Forces Bowl', 'Amon G. Carter Stadium', 'Fort Worth, Texas', 'Air Force', '9-3', 'UTSA', '11-2'],
+  ['poinsettia', 'Dec. 23', 'Poinsettia Bowl', 'Snapdragon Stadium', 'San Diego', 'Oregon State', '7-5', 'Stanford', '7-5'],
+  ['frisco', 'Dec. 23', 'Frisco Bowl', 'Ford Center at The Star', 'Frisco, Texas', 'Liberty', '11-2', 'New Mexico', '11-2'],
+  ['nmbowl', 'Dec. 24', 'New Mexico Bowl', 'University Stadium', 'Albuquerque, N.M.', 'Wyoming', '7-5', 'Tulane', '6-6'],
+  ['hawaii', 'Dec. 24', "Hawai'i Bowl", 'Clarence T.C. Ching Stadium', 'Honolulu', 'UNLV', '8-4', 'San Diego State', '6-7'],
+  ['pinstripe', 'Dec. 26', 'Pinstripe Bowl', 'Yankee Stadium', 'Bronx, N.Y.', 'Virginia', '7-5', 'Northwestern', '7-5'],
+  ['fenway', 'Dec. 26', 'Fenway Bowl', 'Fenway Park', 'Boston', 'Pitt', '6-6', 'James Madison', '9-3'],
+  ['mayo', 'Dec. 26', "Duke's Mayo Bowl", 'Bank of America Stadium', 'Charlotte, N.C.', 'North Carolina', '6-6', 'Illinois', '6-6'],
+  ['v68', 'Dec. 26', '68 Ventures Bowl', 'Hancock Whitney Stadium', 'Mobile, Ala.', 'Marshall', '7-5', 'Central Michigan', '6-6'],
+  ['cactus', 'Dec. 26', 'Cactus Bowl', 'Mountain America Stadium', 'Tempe, Ariz.', 'UCF', '6-6', 'Minnesota', '6-6'],
+  ['military', 'Dec. 28', 'Military Bowl', 'Navy-Marine Corps Memorial Stadium', 'Annapolis, Md.', 'Virginia Tech', '6-6', 'Army', '6-5'],
+  ['holiday', 'Dec. 28', 'Holiday Bowl', 'Snapdragon Stadium', 'San Diego', 'Duke', '7-5', 'Arizona', '9-3'],
+  ['bham', 'Dec. 29', 'Birmingham Bowl', 'Protective Stadium', 'Birmingham, Ala.', 'South Carolina', '6-6', 'East Carolina', '7-5'],
+  ['poptarts', 'Dec. 29', 'Pop-Tarts Bowl', 'Camping World Stadium', 'Orlando, Fla.', 'Clemson', '8-4', 'Oklahoma State', '8-4'],
+  ['alamo', 'Dec. 29', 'Alamo Bowl', 'Alamodome', 'San Antonio', 'Houston', '9-3', 'Oregon', '8-4'],
+  ['gator', 'Dec. 30', 'Gator Bowl', 'EverBank Stadium', 'Jacksonville, Fla.', 'Louisville', '8-4', 'Auburn', '8-4'],
+  ['musiccity', 'Dec. 30', 'Music City Bowl', 'Nissan Stadium', 'Nashville, Tenn.', 'Kentucky', '8-4', 'Penn State', '7-5'],
+  ['fiesta', 'Dec. 30', 'Fiesta Bowl', 'State Farm Stadium', 'Glendale, Ariz.', 'Utah', '13-0', 'cfp4', '', 'CFP Quarterfinal'],
+  ['reliaquest', 'Dec. 31', 'ReliaQuest Bowl', 'Raymond James Stadium', 'Tampa, Fla.', 'Florida', '8-4', 'Nebraska', '7-5'],
+  ['sun', 'Dec. 31', 'Sun Bowl', 'Sun Bowl Stadium', 'El Paso, Texas', 'SMU', '7-5', 'UCLA', '10-3'],
+  ['lv', 'Dec. 31', 'Las Vegas Bowl', 'Allegiant Stadium', 'Las Vegas', 'USC', '9-3', 'Ole Miss', '8-4'],
+  ['txbowl', 'Dec. 31', 'Texas Bowl', 'NRG Stadium', 'Houston', 'Baylor', '6-6', 'Missouri', '7-5'],
+  ['cotton', 'Jan. 1', 'Cotton Bowl', 'AT&T Stadium', 'Arlington, Texas', 'Notre Dame', '11-1', 'cfp2', '', 'CFP Quarterfinal'],
+  ['peach', 'Jan. 1', 'Peach Bowl', 'Mercedes-Benz Stadium', 'Atlanta', 'Georgia', '12-1', 'cfp1', '', 'CFP Quarterfinal'],
+  ['rose', 'Jan. 1', 'Rose Bowl', 'Rose Bowl Stadium', 'Pasadena, Calif.', 'Wake Forest', '12-1', 'cfp3', '', 'CFP Quarterfinal'],
+  ['citrus', 'Jan. 2', 'Citrus Bowl', 'Camping World Stadium', 'Orlando, Fla.', 'Wisconsin', '8-4', 'Oklahoma', '8-4'],
+  ['firstresp', 'Jan. 2', 'First Responder Bowl', 'Gerald J. Ford Stadium', 'Dallas', 'Louisiana Tech', '9-4', 'Memphis', '8-4'],
+  ['azbowl', 'Jan. 2', 'Arizona Bowl', 'Arizona Stadium', 'Tucson, Ariz.', 'North Dakota State', '10-3', 'Ohio', '8-4'],
+  ['liberty', 'Jan. 2', 'Liberty Bowl', 'Simmons Bank Liberty Stadium', 'Memphis, Tenn.', 'LSU', '7-5', 'Iowa State', '6-6'],
+  ['orange', 'Jan. 14', 'Orange Bowl', 'Hard Rock Stadium', 'Miami Gardens, Fla.', 'fiesta', '', 'cotton', '', 'CFP Semifinal'],
+  ['sugar', 'Jan. 15', 'Sugar Bowl', 'Caesars Superdome', 'New Orleans', 'peach', '', 'rose', '', 'CFP Semifinal'],
+  ['natl', 'Jan. 25', 'National Championship', 'Allegiant Stadium', 'Las Vegas', 'orange', '', 'sugar', '', 'CFP Final'],
+];
+const CFP_SEED = {Georgia:1, Utah:2, 'Notre Dame':3, 'Wake Forest':4, Texas:5, Tennessee:6, Miami:7, BYU:8, Indiana:9, 'Texas Tech':10, Iowa:11, 'Boise State':12};
+const bowlById = id => BOWL_LIST.find(b => b[0] === id);
+const isCFPGame = b => b[2] === 'CFP First Round' || !!b[9];
+function bowlRes(id){ return S.bowls && S.bowls[id] || null; }
+function bowlWinner(id){ const r = bowlRes(id); if (!r) return null; return r.s[0] > r.s[1] ? r.h : r.a; }
+// a slot is a team name, or the id of an earlier playoff game (its winner)
+function bowlSlot(x){ if (bowlById(x)) return bowlWinner(x); const i = L().findIndex(t => t.name === x); return i >= 0 ? i : null; }
+// the two teams [first, second]; in the playoff the better seed is listed first (the "home" side)
+function bowlTeams(b){
+  let h = bowlSlot(b[5]), a = bowlSlot(b[7]);
+  if (h === null || a === null) return null;
+  if (isCFPGame(b)){ const sd = i => CFP_SEED[L()[i].name] || 99; if (sd(a) < sd(h)){ const t = h; h = a; a = t; } }
+  return [h, a];
+}
+function bowlSlotLabel(x){ const g = bowlById(x); if (!g) return x; const t = bowlTeams(g); return t ? esc(L()[t[0]].name) + ' / ' + esc(L()[t[1]].name) + ' winner' : esc(g[2]) + ' winner'; }
+function bowlCtx(b){
+  const cfp = isCFPGame(b), r1 = b[2] === 'CFP First Round', nm = b[2];
+  const ctx = {type:'bowl', bowl:b[0], site:b[3], city:b[4], rivalry:cfp && !r1 ? nm + ' · ' + b[9] : r1 ? 'College Football Playoff · First Round' : nm};
+  if (r1) return ctx;                                            // first round: on the better seed's campus
+  ctx.neutral = true; ctx.split = true;
+  ctx.mid1 = nm === 'National Championship' ? 'NATIONAL' : nm.replace(/ Bowl$/, '').toUpperCase();
+  ctx.mid2 = nm === 'National Championship' ? 'CHAMPIONSHIP' : cfp ? 'BOWL · CFP' : / Bowl$/.test(nm) ? 'BOWL' : '';
+  return ctx;
+}
+function playBowl(id, human){
+  const b = bowlById(id), t = b && bowlTeams(b); if (!t) return;
+  beginGame(t[0], t[1], human, bowlCtx(b));
+}
+function simBowl(id){
+  const b = bowlById(id), t = b && bowlTeams(b); if (!t || bowlRes(id)) return;
+  S.bowls = S.bowls || {}; S.bowls[id] = {h:t[0], a:t[1], s:simGame(t[0], t[1]), sim:true}; saveS();
+}
+function renderBowls(){
+  const sel = G.bowlSel && bowlById(G.bowlSel), rk = i => { const r = cfpRank(i); return r ? '<span class="muted">' + r + '</span> ' : ''; };
+  const team = (i, rec) => rk(i) + esc(L()[i].name) + (rec ? ' <span class="muted">(' + rec + ')</span>' : '');
+  let h = '<h2 style="margin:6px 0 2px">Bowl Season 2026–27</h2><div class="muted">The real matchups announced Dec. 6, plus the 12-team College Football Playoff. Pick a game to play it, watch it, or sim it. Playoff winners move on through the bracket.</div>';
+  if (sel){
+    const t = bowlTeams(sel), r = bowlRes(sel[0]);
+    h += '<div class="card2" style="margin-top:12px"><div class="muted" style="font-weight:800;letter-spacing:1px">' + esc(sel[1]).toUpperCase() + ' · ' + esc(sel[3]).toUpperCase() + ' · ' + esc(sel[4]).toUpperCase() + '</div><div class="next">' + esc(sel[2]) + (sel[9] ? ' <span class="muted">(' + sel[9] + ')</span>' : '') + '</div>';
+    if (!t) h += '<div>' + bowlSlotLabel(sel[5]) + ' vs ' + bowlSlotLabel(sel[7]) + '</div><div class="muted" style="margin-top:6px">Play or sim the earlier playoff games first.</div>';
+    else {
+      h += '<div style="font-size:18px;margin:4px 0 10px">' + team(t[0]) + ' vs ' + team(t[1]) + '</div>';
+      if (r) h += '<div class="next">Final: ' + esc(L()[r.h].name) + ' ' + r.s[0] + ', ' + esc(L()[r.a].name) + ' ' + r.s[1] + (r.sim ? ' <span class="muted">(simmed)</span>' : '') + '</div><button class="btn alt" data-breplay="' + sel[0] + '">Clear this result</button>';
+      else h += '<div class="btnrow" style="display:flex;flex-wrap:wrap;gap:8px">' +
+        '<button class="btn" data-bplay="0">Play as ' + esc(L()[t[0]].name) + '</button>' +
+        '<button class="btn" data-bplay="1">Play as ' + esc(L()[t[1]].name) + '</button>' +
+        '<button class="btn alt" data-bplay="2">2 players</button><button class="btn alt" data-bplay="-1">Watch</button><button class="btn alt" data-bsim="1">Sim it</button></div>';
+    }
+    h += '</div>';
+  }
+  let day = '', rows = '';
+  for (const b of BOWL_LIST){
+    if (b[1] !== day){ day = b[1]; rows += '<tr><td colspan="3" class="muted" style="padding-top:10px;font-weight:800">' + esc(day) + '</td></tr>'; }
+    const t = bowlTeams(b), r = bowlRes(b[0]);
+    const who = t ? team(t[0], isCFPGame(b) ? '' : (L()[t[0]].name === b[5] ? b[6] : b[8])) + ' vs ' + team(t[1], isCFPGame(b) ? '' : (L()[t[1]].name === b[7] ? b[8] : b[6])) : bowlSlotLabel(b[5]) + ' vs ' + bowlSlotLabel(b[7]);
+    const res = r ? '<b>' + esc(L()[bowlWinner(b[0])].abbr || L()[bowlWinner(b[0])].name) + ' ' + Math.max(...r.s) + '–' + Math.min(...r.s) + '</b>' : '';
+    rows += '<tr class="' + (G.bowlSel === b[0] ? 'me' : '') + '"><td><button class="you" data-bsel="' + b[0] + '" style="text-align:left;padding:6px 10px;margin:0;width:100%">' + (isCFPGame(b) ? '🏆 ' : '') + '<b>' + esc(b[2]) + '</b>' + (b[9] ? ' <span class="muted">' + b[9] + '</span>' : '') + '<br>' + who + '</button></td><td class="num">' + res + '</td></tr>';
+  }
+  const champ = bowlWinner('natl');
+  if (champ !== null) h += '<div class="next" style="margin-top:12px">🏆 ' + esc(tfull(L()[champ])) + ' — national champions</div>';
+  h += '<table style="width:100%;margin-top:10px">' + rows + '</table>';
+  h += '<div class="btnrow" style="margin-top:14px"><button class="btn alt" data-bsimall="1">Sim every game that\'s left</button> <button class="btn alt" data-breset="1">Clear all results</button></div>';
+  $('bowlBody').innerHTML = h;
+}
+function bowlClick(e){
+  const el = e.target && e.target.closest ? e.target.closest('button') : null; if (!el || !el.getAttribute) return;
+  const g = k => el.getAttribute(k);
+  if (g('data-bsel')){ G.bowlSel = g('data-bsel'); renderBowls(); try { $('bowlBody').scrollIntoView({block:'start'}); } catch(_){} return; }
+  if (g('data-bplay') !== null && G.bowlSel){ playBowl(G.bowlSel, +g('data-bplay')); return; }
+  if (g('data-bsim') && G.bowlSel){ simBowl(G.bowlSel); renderBowls(); return; }
+  if (g('data-breplay')){ clearBowl(g('data-breplay')); renderBowls(); return; }
+  if (g('data-bsimall')){ for (let k = 0; k < 4; k++) for (const b of BOWL_LIST) simBowl(b[0]); renderBowls(); return; }
+  if (g('data-breset')){ if (el.dataset.armed){ S.bowls = {}; saveS(); renderBowls(); } else { el.dataset.armed = '1'; el.textContent = 'Click again to clear every result'; } }
+}
+// clearing a playoff result also clears the games that depended on it
+function clearBowl(id){
+  if (!S.bowls) return; delete S.bowls[id];
+  for (const b of BOWL_LIST) if ((b[5] === id || b[7] === id) && S.bowls[b[0]]) clearBowl(b[0]);
+  saveS();
+}
 const CFP_ROUNDS = ['CFP First Round', 'CFP Quarterfinal', 'CFP Semifinal', 'National Championship'];
 const gWin = g => g.s[0] >= g.s[1] ? g.h : g.a;
 function confChampions(){
@@ -4493,11 +4647,12 @@ function renderSeason(){
 
 // ================================================================== menus
 function section(name){
-  for (const s of ['Main','Ex','Season','Teams']) $('sec' + s).hidden = s !== name;
+  for (const s of ['Main','Ex','Season','Teams','Bowl']) $('sec' + s).hidden = s !== name;
   setNavFocus(null);
   G.section = name;
   if (name === 'Ex') refreshEx();
   if (name === 'Season') renderSeason();
+  if (name === 'Bowl') renderBowls();
   if (name === 'Teams') refreshEditor();
   if (name === 'Main'){ $('qlen').value = String(S.qlen); $('diff').value = S.diff; }
   if (IN.hasPad) setTimeout(() => { if (G.section === name && !NAV.el) setNavFocus(navDefault(navItems())); }, 0);
@@ -4539,8 +4694,10 @@ function refreshEditor(){
 function initMenus(){
   $('goEx').addEventListener('click', () => section('Ex'));
   $('goSeason').addEventListener('click', () => section('Season'));
+  $('goBowl').addEventListener('click', () => section('Bowl'));
+  $('bowlBody').addEventListener('click', bowlClick);
   $('goTeams').addEventListener('click', () => section('Teams'));
-  const backs = [$('secEx'), $('secSeason'), $('secTeams')];
+  const backs = [$('secEx'), $('secSeason'), $('secTeams'), $('secBowl')];
   for (const s of backs) s.addEventListener('click', e => { if (e.target && e.target.hasAttribute && e.target.hasAttribute('data-back')) section('Main'); });
   $('qlen').addEventListener('change', e => { S.qlen = +e.target.value; saveS(); });
   $('diff').addEventListener('change', e => { S.diff = e.target.value; saveS(); });
@@ -4590,11 +4747,11 @@ function initMenus(){
     S.league = defaultLeague(); S.season = null; saveS(); refreshEditor();
   });
   $('resumeBtn').addEventListener('click', () => { G.paused = false; show('pause', false); });
-  $('quitBtn').addEventListener('click', () => toTitle(G.ctx.type === 'season' ? 'Season' : 'Main'));
+  $('quitBtn').addEventListener('click', () => toTitle(G.ctx.type === 'season' ? 'Season' : G.ctx.type === 'bowl' ? 'Bowl' : 'Main'));
   $('againBtn').addEventListener('click', overContinue);
   $('qlen').value = String(S.qlen); $('diff').value = S.diff; $('weather').value = S.weather || 'clear'; $('announce').value = S.announce || 'voice'; $('band').value = S.band || 'on'; $('gfx').value = S.gfx || 'auto'; $('view').value = S.view || 'tv';
 }
-function overContinue(){ toTitle(G.ctx.type === 'season' ? 'Season' : 'Main'); }
+function overContinue(){ toTitle(G.ctx.type === 'season' ? 'Season' : G.ctx.type === 'bowl' ? 'Bowl' : 'Main'); }
 
 // ================================================================== play-call screen
 const UI = {list:[], sel:0, offense:true, flip:false, mode:'play'};
@@ -5702,7 +5859,7 @@ function drawTV(top, bottom, H){
     quad(-6, 126, -1.8, FW + 6, lg);
   }
   ctx.font = 'bold ' + Math.max(9, 0.8*s(-1)) + 'px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillStyle = 'rgba(255,255,255,.8)'; ctx.fillText(split ? 'COTTON BOWL  ·  DALLAS' : (fieldLook() && fieldLook().field) || home.name.toUpperCase(), PX(60, -0.95), PY(-0.95));
+  ctx.fillStyle = 'rgba(255,255,255,.8)'; ctx.fillText(split ? (G.ctx.site === 'Cotton Bowl' ? 'COTTON BOWL  ·  DALLAS' : (G.ctx.site + '  ·  ' + G.ctx.city).toUpperCase()) : (fieldLook() && fieldLook().field) || home.name.toUpperCase(), PX(60, -0.95), PY(-0.95));
   // paint text flat on the turf: d = +1 reads toward the camera (near side), -1 is upside down (far side)
   const paintFlat = (txt, wx, wy, d, size, fill, weight, maxW) => {
     const SC = 10, ox = PX(wx, wy), oy = PY(wy);
