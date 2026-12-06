@@ -2909,7 +2909,7 @@ function throwTo(r, lx, ly){
   const dd = Math.hypot(to.x - qb.x, to.y - qb.y), v = (17 + Math.min(7, dd*0.15))*(bullet ? 1.25 : lob ? 0.8 : 1);
   P.ball = {state:'air', holder:null, team:qb.team, from:{x:qb.x, y:qb.y}, to, t:0, T:dd/v + 0.08, x:qb.x, y:qb.y, h:1.5, peak:bullet ? 0.5 + dd*0.05 : lob ? 2 + dd*0.22 : 1 + dd*0.1, target:r, err:Math.hypot(to.x - pt.x, to.y - pt.y), bullet, lob};
   if (mine && (bullet || lob)) P.throwKind = bullet ? 'BULLET' : 'TOUCH PASS';
-  P.thrown = true; P.passer = qb;
+  P.thrown = true; P.passer = qb; qb.throwT = 0.5; qb.face = Math.atan2(to.y - qb.y, to.x - qb.x);   // the throwing motion (see drawPlayer)
   checkTip(P.ball, qb);
 }
 
@@ -3098,6 +3098,7 @@ function timers(p, dt){
   if (p.stumbleT > 0) p.stumbleT -= dt;
   if (p.toeT > 0) p.toeT -= dt;
   if (p.kickT > 0) p.kickT -= dt;
+  if (p.throwT > 0) p.throwT -= dt;
 }
 
 // ================================================================== play loop & rules
@@ -5877,7 +5878,7 @@ function drawPlayerTV(p, x, y, s){
     if (p.stam < 0.99){ ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(x - 25*u, y - 118*u, 50*u, 5); ctx.fillStyle = hcol(p); ctx.fillRect(x - 25*u, y - 118*u, 50*u*p.stam, 5); } }
   // which way is he facing on screen? (+y in field space points at the camera)
   { const sn = Math.sin(p.face || 0);
-    if (dive || down || celeb || p.wrapped || p.stiffT > 0 || p.toeT > 0 || p.kneel || p.kickT > 0) p.fv = 's';
+    if (dive || down || celeb || p.wrapped || p.stiffT > 0 || p.toeT > 0 || p.kneel || p.kickT > 0 || p.throwT > 0) p.fv = 's';
     else if (Math.abs(sn) > 0.72) p.fv = sn > 0 ? 'f' : 'b';
     else if (Math.abs(sn) < 0.5 || !p.fv) p.fv = 's'; }
   if (p.fv === 'f' || p.fv === 'b'){ drawPlayerFB(p, x, y, s, u, t, p.fv === 'f', pants, helmet, mask, carrying, spd, cheerB); return; }
@@ -5887,6 +5888,7 @@ function drawPlayerTV(p, x, y, s){
   else if (down){ const e = fall > 0 ? fall*fall*(3 - 2*fall) : 1; ctx.rotate((p.fallBack ? -1 : 1)*fd*1.5*e); ctx.translate(0, 10*u*e); }
   else if (p.wrapped) ctx.rotate(fd*0.32);
   else if (p.toeT > 0) ctx.rotate(-fd*0.3);
+  else if (p.throwT > 0){ const w = 1 - p.throwT/0.5, e = w < 0.2 ? 0 : Math.min(1, (w - 0.2)/0.45); ctx.rotate(fd*(-0.14 + 0.36*e*e*(3 - 2*e))); }   // leans back, then drives forward through the release
   else if (p.stumbleT > 0) ctx.rotate(fd*(0.38 + Math.sin(G.time*22)*0.08));
   else if (spd > 3) ctx.rotate(fd*0.12);
   ctx.scale(fd, 1); ctx.lineCap = 'round';
@@ -5898,6 +5900,7 @@ function drawPlayerTV(p, x, y, s){
     let th, kb;
     if (dive || down){ th = sgn*0.15; kb = 0.2; }
     else if (kneel){ if (sgn > 0){ th = 1.25; kb = 1.25; } else { th = -0.12; kb = 1.45; } }      // front foot planted, back knee on the turf
+    else if (p.throwT > 0){ const w = 1 - p.throwT/0.5, e = Math.min(1, w/0.35); if (sgn > 0){ th = 0.15 + 0.4*e; kb = 0.25 - 0.15*e; } else { th = -0.15 - 0.3*e; kb = 0.2 + 0.4*e; } }
     else if (p.kickT > 0){ const w = 1 - p.kickT/0.38; if (sgn > 0){ th = -0.8 + w*2.7; kb = 0.9*(1 - w) + 0.05; } else { th = 0.08; kb = 0.05; } }   // the kicking leg swings through
     else { const ph = p.stride + (sgn > 0 ? 0 : Math.PI); th = Math.sin(ph)*amp*1.05; kb = 0.12 + (Math.max(0, Math.cos(ph))*1.5 + 0.25)*(amp/0.75); }
     const kx = sgn*1.5*u + Math.sin(th)*L1, ky = hipY + Math.cos(th)*L1;
@@ -5929,7 +5932,9 @@ function drawPlayerTV(p, x, y, s){
       ctx.font = '900 ' + (6.5*u) + 'px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = t.num; ctx.fillText(String(p.num), 0, 0); ctx.restore(); }
     ctx.fillStyle = front ? glove : shade(glove, -0.2); ctx.beginPath(); ctx.ellipse(hx, hy, 4.6*u, 5.4*u, -fa, 0, Math.PI*2); ctx.fill();  // glove
   };
-  if (celeb || cheerB) arm(Math.PI*0.88, false, 0.1); else if (dive) arm(2.4, false, 0.15); else if (p.stiffT > 0) arm(1.5, false, 0.02); else if (p.wrapped && !carrying) arm(1.25, false, 0.5); else arm(-a*1.2, false);
+  const thw = p.throwT > 0 ? 1 - p.throwT/0.5 : -1;
+  if (thw >= 0) arm(thw < 0.25 ? 1.75 : 1.75 - (thw - 0.25)*2.4, false, 0.35 + Math.max(0, thw - 0.25)*1.4);
+  else if (celeb || cheerB) arm(Math.PI*0.88, false, 0.1); else if (dive) arm(2.4, false, 0.15); else if (p.stiffT > 0) arm(1.5, false, 0.02); else if (p.wrapped && !carrying) arm(1.25, false, 0.5); else arm(-a*1.2, false);
   // torso / jersey
   if (G.lowFx) ctx.fillStyle = t.c1; else { const jg = ctx.createLinearGradient(0, -86*u, 0, -44*u); jg.addColorStop(0, shade(t.c1, 0.2)); jg.addColorStop(1, shade(t.c1, -0.18)); ctx.fillStyle = jg; }
   ctx.strokeStyle = shade(t.c1, -0.4); ctx.lineWidth = Math.max(1, 1.5*u);
@@ -5978,6 +5983,13 @@ function drawPlayerTV(p, x, y, s){
     if (!G.lowFx && u > 0.6){ ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = 1.6*u; ctx.beginPath(); ctx.moveTo(14*u, -85.5*u); ctx.lineTo(18*u, -83*u); ctx.stroke(); } }  // chin strap
   // front arm (and ball)
   if (carrying){ arm(-0.3, true, 1.6); ctx.restore(); ctx.save(); ctx.translate(x, y + bob); if (dive) ctx.rotate(fd*1.25); else if (down){ const e = fall > 0 ? fall*fall*(3 - 2*fall) : 1; ctx.rotate((p.fallBack ? -1 : 1)*fd*1.5*e); ctx.translate(0, 10*u*e); } ctx.scale(fd, 1); drawBall(12*u, -64*u, s*0.9, 0.5, 0); }
+  else if (thw >= 0){
+    let ang, bend;
+    if (thw < 0.18){ const e = thw/0.18; ang = Math.PI + 0.55 - e*0.25; bend = -1.0 + e*0.1; }                       // cocked: elbow up, ball by the ear
+    else if (thw < 0.42){ const e = (thw - 0.18)/0.24, k = e*e*(3 - 2*e); ang = Math.PI + 0.3 - k*1.55; bend = -0.9 + k*1.0; }   // over the top to the release
+    else { const e = Math.min(1, (thw - 0.42)/0.35), k = e*e*(3 - 2*e); ang = Math.PI - 1.25 - k*1.2; bend = 0.1 + k*0.5; }      // follow-through down across the body
+    arm(ang, true, bend);
+  }
   else if (celeb || cheerB) arm(Math.PI*0.92, true, 0.1); else if (dive) arm(2.2, true, 0.15); else if (p.wrapped) arm(1.2, true, 0.6); else arm(a*1.2, true);
   ctx.restore();
 }
