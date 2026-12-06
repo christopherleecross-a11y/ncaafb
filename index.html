@@ -130,7 +130,7 @@
           <select id="view"><option value="tv">Broadcast (sideline)</option><option value="top">Top-down</option></select>
         </label>
         <label>Weather
-          <select id="weather"><option value="clear">Clear</option><option value="night">Night game</option><option value="rain">Rain</option><option value="snow">Snow</option><option value="random">Random</option></select>
+          <select id="weather"><option value="clear">Clear</option><option value="night">Night game</option><option value="rain">Rain</option><option value="snow">Snow</option><option value="random">Random (fits the stadium and the date)</option></select>
         </label>
         <label>Announcers
           <select id="announce"><option value="voice">Voice + captions</option><option value="captions">Captions only</option><option value="off">Off</option></select>
@@ -760,8 +760,8 @@ for (const [z, list] of Object.entries({
         'Sacramento State', 'Houston', 'Rice', 'Texas', 'Texas State', 'Sam Houston', 'Texas A&M', 'Baylor', 'LSU', 'Tulane', 'Louisiana', 'ULM', 'Louisiana Tech', 'South Alabama', 'Southern Miss', 'Coastal Carolina', 'Georgia Southern'],
   desert:['Arizona', 'Arizona State', 'UNLV', 'UTEP', 'New Mexico State'],
   south:['Alabama', 'Auburn', 'Troy', 'UAB', 'Jacksonville State', 'Georgia', 'Georgia Tech', 'Georgia State', 'Kennesaw State', 'Ole Miss', 'Mississippi State', 'Memphis', 'Arkansas State',
-         'South Carolina', 'Clemson', 'TCU', 'SMU', 'North Texas', 'Texas Tech', 'Tennessee', 'Vanderbilt', 'Middle Tennessee', 'Charlotte', 'East Carolina', 'North Carolina', 'NC State', 'Duke', 'Wake Forest',
-         'Oklahoma', 'Oklahoma State', 'Tulsa', 'Arkansas', 'Old Dominion', 'Liberty', 'Appalachian State', 'Western Kentucky', 'Navy', 'Army', 'Air Force'],
+         'South Carolina', 'Clemson', 'TCU', 'SMU', 'North Texas', 'Tennessee', 'Vanderbilt', 'Middle Tennessee', 'Charlotte', 'East Carolina', 'North Carolina', 'NC State', 'Duke', 'Wake Forest',
+         'Old Dominion', 'Liberty', 'Appalachian State', 'Western Kentucky', 'Navy', 'Army', 'Air Force'],
   cold:['Boston College', 'Pitt', 'Penn State', 'Temple', 'Rutgers', 'UConn', 'UMass', 'Buffalo', 'Michigan', 'Michigan State', 'Western Michigan', 'Central Michigan', 'Eastern Michigan', 'Wisconsin',
         'Minnesota', 'Iowa', 'Iowa State', 'Nebraska', 'Northwestern', 'Northern Illinois', 'North Dakota State', 'Notre Dame', 'Ohio State', 'Toledo', 'Bowling Green', 'Kent State', 'Akron', 'Ohio', 'Miami (OH)',
         'Ball State', 'Purdue', 'Indiana', 'Illinois', 'West Virginia', 'Wyoming', 'Utah', 'Utah State', 'BYU', 'Boise State', 'Colorado', 'Colorado State', 'Washington State', 'Nevada'],
@@ -776,9 +776,30 @@ function climateFor(ctx, home){
   if (ctx && ctx.site === 'Cotton Bowl') return 'south';
   const t = L()[home]; return (t && CLIMATE[t.name]) || 'mid';
 }
-function pickWeather(zone, early){
+// the date of the game: a season week, a bowl's date, or (exhibitions) today
+const MONTHS = {Jan:0, Feb:1, Mar:2, Apr:3, May:4, Jun:5, Jul:6, Aug:7, Sep:8, Sept:8, Oct:9, Nov:10, Dec:11};
+function gameDate(ctx){
+  if (ctx && ctx.bowl){ const b = bowlById(ctx.bowl), m = b && /^(\w+)\.? (\d+)/.exec(b[1]); if (m && MONTHS[m[1]] !== undefined) return {m:MONTHS[m[1]], d:+m[2]}; }
+  const s = S.season;
+  if (ctx && ctx.type === 'season' && s){
+    if (s.week < s.sched.length){ const t = new Date(2026, 8, 5 + 7*s.week); return {m:t.getMonth(), d:t.getDate()}; }   // week 1 is Sept. 5
+    if (!s.post) return {m:11, d:5};                                                                                   // conference title game
+    return [{m:11, d:19}, {m:0, d:1}, {m:0, d:15}, {m:0, d:25}][Math.min(3, s.post.cur || 0)];
+  }
+  const now = new Date(); return {m:now.getMonth(), d:now.getDate()};
+}
+// how much of a place's snow chance is in play on that date (the rest falls as rain)
+function snowSeason(dt, zone){
+  const m = dt.m, d = dt.d;
+  if (m === 11 || m === 0 || m === 1) return 1;                                   // December to February
+  if (m === 10) return d < 15 ? 0.35 : 0.7;                                       // November
+  if (m === 2) return 0.5;                                                       // March
+  if (zone === 'cold' && ((m === 9 && d >= 15) || m === 3)) return 0.12;         // a late-October or April flurry up north
+  return 0;                                                                      // September, early October, and summer
+}
+function pickWeather(zone, dt){
   const o = (CLIMATE_ODDS[zone] || CLIMATE_ODDS.mid).slice();
-  if (early){ o[2] += o[3]; o[3] = 0; }                    // September and October: rain, not snow
+  const k = snowSeason(dt || gameDate(G.ctx), zone), moved = o[3]*(1 - k); o[3] -= moved; o[2] += moved;
   let r = Math.random()*(o[0] + o[1] + o[2] + o[3]);
   return r < o[0] ? 'clear' : (r -= o[0]) < o[1] ? 'night' : (r -= o[1]) < o[2] ? 'rain' : 'snow';
 }
@@ -4202,7 +4223,7 @@ function beginGame(a, b, human, ctx){
   D = DIFF[S.diff] || DIFF.varsity;
   G.tid = [a, b]; G.tm = [L()[a], L()[b]];
   TWO = human === 2; G.demo = false; G.paused = false; HUMAN = TWO ? 0 : human; G.qlen = +S.qlen || 180; G.ctx = ctx; G.replay = null;
-  G.weather = (ctx.type === 'season' || (S.weather || 'clear') === 'random') ? pickWeather(climateFor(ctx, a), ctx.type === 'season' && S.season && S.season.week < 8) : (S.weather || 'clear'); WX.length = 0;
+  G.weather = (ctx.type === 'season' || (S.weather || 'clear') === 'random') ? pickWeather(climateFor(ctx, a), gameDate(ctx)) : (S.weather || 'clear'); WX.length = 0;
   resetGame(); show('title', false); show('over', false); show('pause', false);
   annStop(); ANN.q = []; try { annIntro(); } catch(e){}
   bandStop(); bandPrepare(); setTimeout(() => bandPlay(0, 'full'), 400);
@@ -4218,7 +4239,7 @@ function startDemo(){
   G.uniC = {};
   const n = L().length, a = Math.floor(Math.random()*n); let b = Math.floor(Math.random()*(n-1)); if (b >= a) b++;
   G.tid = [a, b]; G.tm = [L()[a], L()[b]];
-  G.demo = true; TWO = false; HUMAN = -1; G.qlen = 90; G.paused = false; G.ctx = Object.assign({type:'demo'}, siteFor(a, b) || {}); G.replay = null; G.weather = pickWeather(climateFor(G.ctx, a)); WX.length = 0;
+  G.demo = true; TWO = false; HUMAN = -1; G.qlen = 90; G.paused = false; G.ctx = Object.assign({type:'demo'}, siteFor(a, b) || {}); G.replay = null; G.weather = pickWeather(climateFor(G.ctx, a), gameDate(G.ctx)); WX.length = 0;
   resetGame(); G.msgT = 0; nextCall();
 }
 function toTitle(sec){
