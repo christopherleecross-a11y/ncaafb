@@ -177,6 +177,14 @@
           <tr><td>RPO: throw instead of handing off</td><td>The receiver's button before the handoff</td><td>The receiver's number</td></tr>
           <tr><td>HB pass: throw it (as the back)</td><td>Ⓑ</td><td>3</td></tr>
           <tr><td>Slide (quarterback running)</td><td>Ⓨ</td><td>F</td></tr>
+          <tr class="ch"><td colspan="3">Ball in the air: your pass</td></tr>
+          <tr><td>Take the receiver: possession catch (sure hands, stops to secure it)</td><td>Ⓐ</td><td>Space</td></tr>
+          <tr><td>Take the receiver: high-point it (wins in traffic)</td><td>Ⓨ</td><td>F</td></tr>
+          <tr><td>Take the receiver: catch and run (keeps his speed, easier to drop)</td><td>Ⓧ</td><td>E</td></tr>
+          <tr class="ch"><td colspan="3">Ball in the air: their pass</td></tr>
+          <tr><td>Switch to the defender nearest the ball</td><td>Ⓐ</td><td>Q</td></tr>
+          <tr><td>Go up for the interception (time it as the ball arrives)</td><td>Ⓨ</td><td>F</td></tr>
+          <tr><td>Swat the ball away (safer)</td><td>Ⓧ</td><td>E</td></tr>
           <tr class="ch"><td colspan="3">Ball carrier</td></tr>
           <tr><td>Juke</td><td>Ⓐ</td><td>Space</td></tr>
           <tr><td>Stiff-arm · spin move</td><td>Ⓧ · Ⓑ</td><td>E · C</td></tr>
@@ -1512,12 +1520,14 @@ function cpuDefCallOld(){
 
 // ================================================================== movement & AI
 function speedOf(p){
+  if (p.jumpT > 0.12) return 1.2;                         // in the air, nowhere to go
   let s = p.base;
   if (isCPU(p.team)) s *= D.cpuSpeed;
   if (P.ball.state === 'held' && P.ball.holder === p) s *= 0.97;
   if (p.blockT > 0) s *= 0.18;
   if (p.stumbleT > 0) s *= 0.72;
   if (p.spinT > 0) s *= 0.82;
+  if (p.racT > 0) s *= 1.08;                              // caught it in stride
   return s*W().spd;
 }
 function goto(p, x, y, mul){
@@ -1556,7 +1566,11 @@ function covOf(p){ return (isCPU(p.team) ? D.cover : 0.72)*(0.8 + p.r.awr*0.0028
 
 function think(p, dt){
   if (p.stunT > 0 || p.diveT > 0 || p.wrapped || p.kneel){ p.dvx = 0; p.dvy = 0; return; }
-  if (p.human){ humanMove(p, dt); return; }
+  if (p.human){
+    const I = TWO ? INP[p.team] : IN, b = P.ball;
+    if (b.state === 'air' && Math.abs(I.mx) + Math.abs(I.my) < 0.1 && (p === b.target || (p.team !== b.team && Math.hypot(p.x - b.to.x, p.y - b.to.y) < 9))){ goto(p, b.to.x, clamp(b.to.y, 0.4, FW - 0.4), 1); return; }
+    humanMove(p, dt); return;
+  }
   if (P.blockLive && P.t < 2.45 && p.team === P.off && P.ball.state === 'loose'){ p.dvx *= 0.5; p.dvy *= 0.5; return; }   // the kicking team is a beat slow to react to the block
   if (P.ball.state === 'loose'){ goto(p, P.ball.x, P.ball.y, 1); return; }
   const b = P.ball, car = b.state === 'held' ? b.holder : null, run = isRunPhase();
@@ -2440,6 +2454,7 @@ function hint2(){
     if (P.phase === 'presnap' && !P.isKick) return t === P.off ? k('A') + ' snap · ' + k('B') + ' hard count · ' + k('LB') + ' audible' : 'creep up, don\'t jump · ' + k('A') + ' switch · ' + k('LB') + ' audible';
     if (P.phase === 'kick' && P.kick.type === 'fg' && t === P.def) return 'rush the kick · ' + k('B') + ' dive to block';
     if (P.phase === 'kick') return P.kick.meter && P.kick.meter.stage < 2 && t === P.off ? k('A') + ' kick' : t === P.def && P.ret && !P.kick.onside ? k('Y') + (P.fairSig ? ' wave off fair catch' : ' fair catch') : k('A') + ' switch';
+    if (P.phase === 'live' && b.state === 'air') return t === b.team ? k('A') + ' secure · ' + k('Y') + ' high-point · ' + k('X') + ' catch & run' : k('A') + ' switch · ' + k('Y') + ' pick · ' + k('X') + ' swat';
     if (h && car === h && (h === P.qb || h === P.passerOK) && t === P.off && !isRunPhase()) return !P.players.some(r => r.team === P.off && r.elig) ? (P.op.read && !P.handed ? k('B') + ' keep it' : 'handing off...') : 'throw: ' + k('X') + ' ' + k('Y') + ' ' + k('B') + ' ' + k('A') + ' ' + k('RB') + ' (receiver badges) · ' + k('LT') + ' pump · hold ' + k('LB') + ' lob';
     if (h && car === h) return (h.pos === 'QB' ? k('Y') + ' slide · ' : '') + k('A') + ' juke · ' + k('X') + ' stiff arm · ' + k('B') + ' spin';
     return k('A') + ' switch · ' + k('B') + ' dive';
@@ -2915,6 +2930,24 @@ function humanActions(){
     else if (hit('B', 'KeyC')) doSpin(h);
     return;
   }
+  if (b.state === 'air' && P.phase === 'live' && !b.tipped){
+    if (h.team === b.team){                               // your pass: take the receiver and choose the catch
+      const kind = hit('A', 'Space') ? 'secure' : hit('Y', 'KeyF') ? 'high' : hit('X', 'KeyE') ? 'rac' : null;
+      if (kind && b.target && b.target.team === h.team){
+        b.catchType = kind; if (P.human !== b.target) setHuman(b.target);
+        G.catchCue = {t:0.9, txt:kind === 'secure' ? 'POSSESSION CATCH' : kind === 'high' ? 'HIGH-POINT IT' : 'CATCH AND RUN', p:b.target};
+      }
+      return;
+    }
+    // their pass: get to the ball, then go up for it or knock it down
+    if (hit('A', 'KeyQ')){ switchHuman(); return; }
+    if (!(h.jumpT > 0) && h.stunT <= 0 && (hit('Y', 'KeyF') || hit('X', 'KeyE'))){
+      h.play = pp.has('Y') || kp.has('KeyF') ? 'int' : 'swat'; h.jumpT = 0.5; h.jumpLeft = b.T - b.t;
+      return;
+    }
+    if (hit('B', 'Space')) doDive(h);
+    return;
+  }
   if (hit('A', 'KeyQ')) switchHuman();
   if (P.phase === 'live' && hit('B', 'Space')) doDive(h);
 }
@@ -3026,6 +3059,20 @@ function resolveCatch(){
   }
   const incPI = why => { if (bd && bo && dD < 1.3 && dO < 2.4 && canPen() && Math.random() < 0.12) callFoul('dpi', bd, ['B','H','L']); endPlay('inc', why); };
   const humanDef = !!bd && isHum(bd.team) && (HUMAN >= 0 || TWO);
+  const ct = b.catchType, timed = d => d && d.jumpT > 0 && d.jumpLeft !== undefined && d.jumpLeft < 0.6;   // went up at the right moment
+  // a human defender who got there and went up for it (or swatted at it)
+  const hd = P.players.find(p => p.team !== b.team && p.play && p.human), dH = hd ? Math.hypot(hd.x - to.x, hd.y - to.y) : 99;
+  if (hd && dH < 2.2){
+    const good = timed(hd), reach = hd.play === 'int' ? 1.6 : 1.9, bdSave = bd; bd = hd;
+    if (dH < reach && good){
+      if (bd.play === 'swat'){ if (Math.random() < 0.85){ bd.play = null; flash('SWATTED!', bd.name, 1.2); endPlay('inc', 'Knocked away'); return; } }
+      else { let pi = 0.32 + (bd.r.hnd - 60)*0.005 - (ct === 'high' && dO < 1.5 ? 0.2 : 0); if (Math.random() < pi){ bd.play = null; intercept(bd); return; }
+        if (Math.random() < 0.6){ bd.play = null; endPlay('inc', 'Broken up!'); return; } }
+    } else if (!good) flash(hd.jumpLeft > 0.6 ? 'TOO EARLY' : 'TOO LATE', 'Time the jump to the ball', 0.9);
+    hd.play = null; bd = bdSave;
+  }
+  // a receiver told to high-point it can win the ball even when the defender is a step closer
+  if (ct === 'high' && bd && bo && dD < dO && dO <= 1.7 && Math.random() < 0.3 + (bo.r.hnd - 70)*0.006){ bd = null; dD = 99; }
   if (bd && dD < 1.1 && dD < dO){
     if (Math.random() < (humanDef ? 0.26 : 0.12) + (b.tipped ? 0.3 : 0) + (bd.r.hnd - 60)*0.0025) intercept(bd); else incPI('Broken up!');
   } else if (bo && dO <= 1.6){
@@ -3034,8 +3081,13 @@ function resolveCatch(){
     if (dD < 1.3) pc -= 0.32; else if (dD < 2.4) pc -= 0.14;
     pc -= Math.max(0, dO - 0.9)*0.25;
     if (bo.divingCatch) pc -= 0.1;
+    if (ct === 'secure') pc += 0.1;                                       // hands first, tuck it away
+    else if (ct === 'high') pc += dD < 2.4 ? (dD < 1.3 ? 0.12 : 0.05) : -0.06;  // wins in traffic, a little loose in the open
+    else if (ct === 'rac') pc -= dD < 2.4 ? 0.08 : 0.03;                  // already turning upfield
     if (Math.random() < pc){
       caught(bo);
+      if (ct === 'secure'){ bo.vx *= 0.25; bo.vy *= 0.25; bo.stunT = Math.max(bo.stunT, 0.18); }
+      else if (ct === 'rac') bo.racT = 1.2;
       if (bo.divingCatch){ P.divingCatch = true; flash('DIVING CATCH!', bo.name, 1.4); endPlay(ydOf(bo.team, bo.x) >= 100 ? 'td' : 'tackle'); }   // down where he lands (college rule)
     }
     else if (bd && dD < 1.6 && Math.random() < 0.05) intercept(bd);
@@ -3162,6 +3214,8 @@ function timers(p, dt){
   if (p.kickT > 0) p.kickT -= dt;
   if (p.throwT > 0) p.throwT -= dt;
   if (p.pumpT > 0) p.pumpT -= dt;
+  if (p.jumpT > 0) p.jumpT -= dt;
+  if (p.racT > 0) p.racT -= dt;
   if (p.bite > 0) p.bite -= dt;
   if (p.slideT > 0) p.slideT -= dt;
 }
@@ -3208,6 +3262,7 @@ function updatePlay(dt){
   for (const p of P.players) timers(p, dt);
   const op = P.op;
   optionTick(); windupTick(dt);
+  if (G.catchCue){ G.catchCue.t -= dt; if (G.catchCue.t <= 0) G.catchCue = null; }
   const hoT = op.handoff + (op.read && isHum(P.off) ? 0.3 : 0), carN = op.carrier ? byRole(P.off, op.carrier) : null;
   if ((op.type === 'run' || op.flea) && !op.qbRun && !P.handed && !P.windup && P.ball.state === 'held' && P.ball.holder === P.qb && !P.thrown &&
       (P.t >= hoT || (carN && P.t >= op.handoff*0.5 && dist(carN, P.qb) < 1.4)) && !midHandoff(op)){
@@ -5981,11 +6036,13 @@ function drawPlayerTV(p, x, y, s){
     if (p.stam < 0.99){ ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(x - 25*u, y - 118*u, 50*u, 5); ctx.fillStyle = hcol(p); ctx.fillRect(x - 25*u, y - 118*u, 50*u*p.stam, 5); } }
   // which way is he facing on screen? (+y in field space points at the camera)
   { const sn = Math.sin(p.face || 0);
-    if (dive || down || celeb || p.wrapped || p.stiffT > 0 || p.toeT > 0 || p.kneel || p.kickT > 0 || p.throwT > 0 || p.pumpT > 0 || p.slideT > 0) p.fv = 's';
+    if (dive || down || celeb || p.wrapped || p.stiffT > 0 || p.toeT > 0 || p.kneel || p.kickT > 0 || p.throwT > 0 || p.pumpT > 0 || p.slideT > 0 || p.jumpT > 0) p.fv = 's';
     else if (Math.abs(sn) > 0.72) p.fv = sn > 0 ? 'f' : 'b';
     else if (Math.abs(sn) < 0.5 || !p.fv) p.fv = 's'; }
+  if (G.catchCue && G.catchCue.p === p){ ctx.save(); ctx.font = '900 ' + Math.max(11, 13*u) + 'px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; const tw = ctx.measureText(G.catchCue.txt).width + 14; ctx.fillStyle = 'rgba(10,16,13,.85)'; rrect(x - tw/2, y - 150*u - 11, tw, 22, 8); ctx.fill(); ctx.fillStyle = '#ffd54a'; ctx.fillText(G.catchCue.txt, x, y - 150*u); ctx.restore(); }
   if (p.fv === 'f' || p.fv === 'b'){ drawPlayerFB(p, x, y, s, u, t, p.fv === 'f', pants, helmet, mask, carrying, spd, cheerB); return; }
   ctx.save(); ctx.translate(x, y);
+  if (p.jumpT > 0) ctx.translate(0, -Math.sin(clamp(1 - p.jumpT/0.5, 0, 1)*Math.PI)*26*u);       // going up for the ball
   if (celeb || cheerB) ctx.translate(0, -Math.abs(Math.sin(G.time*9 + (p.stride || 0)))*(celeb ? 16 : 9)*u);
   if (dive){ ctx.rotate(fd*1.25); ctx.translate(0, 8*u); }
   else if (down){ const e = fall > 0 ? fall*fall*(3 - 2*fall) : 1; ctx.rotate((p.fallBack ? -1 : 1)*fd*1.5*e); ctx.translate(0, 10*u*e); }
@@ -6038,7 +6095,8 @@ function drawPlayerTV(p, x, y, s){
     ctx.fillStyle = front ? glove : shade(glove, -0.2); ctx.beginPath(); ctx.ellipse(hx, hy, 4.6*u, 5.4*u, -fa, 0, Math.PI*2); ctx.fill();  // glove
   };
   const thw = throwW(p);
-  if (thw >= 0) arm(thw < 0.25 ? 1.75 : 1.75 - (thw - 0.25)*2.4, false, 0.35 + Math.max(0, thw - 0.25)*1.4);
+  if (p.jumpT > 0) arm(Math.PI*0.9, false, 0.1);
+  else if (thw >= 0) arm(thw < 0.25 ? 1.75 : 1.75 - (thw - 0.25)*2.4, false, 0.35 + Math.max(0, thw - 0.25)*1.4);
   else if (celeb || cheerB) arm(Math.PI*0.88, false, 0.1); else if (dive) arm(2.4, false, 0.15); else if (p.stiffT > 0) arm(1.5, false, 0.02); else if (p.wrapped && !carrying) arm(1.25, false, 0.5); else arm(-a*1.2, false);
   // torso / jersey
   if (G.lowFx) ctx.fillStyle = t.c1; else { const jg = ctx.createLinearGradient(0, -86*u, 0, -44*u); jg.addColorStop(0, shade(t.c1, 0.2)); jg.addColorStop(1, shade(t.c1, -0.18)); ctx.fillStyle = jg; }
@@ -6088,6 +6146,7 @@ function drawPlayerTV(p, x, y, s){
     if (!G.lowFx && u > 0.6){ ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = 1.6*u; ctx.beginPath(); ctx.moveTo(14*u, -85.5*u); ctx.lineTo(18*u, -83*u); ctx.stroke(); } }  // chin strap
   // front arm (and ball)
   if (carrying){ arm(-0.3, true, 1.6); ctx.restore(); ctx.save(); ctx.translate(x, y + bob); if (dive) ctx.rotate(fd*1.25); else if (down){ const e = fall > 0 ? fall*fall*(3 - 2*fall) : 1; ctx.rotate((p.fallBack ? -1 : 1)*fd*1.5*e); ctx.translate(0, 10*u*e); } ctx.scale(fd, 1); drawBall(12*u, -64*u, s*0.9, 0.5, 0); }
+  else if (p.jumpT > 0) arm(Math.PI*0.95, true, 0.1);
   else if (thw >= 0){
     let ang, bend;
     if (thw < 0.18){ const e = thw/0.18; ang = Math.PI + 0.55 - e*0.25; bend = -1.0 + e*0.1; }                       // cocked: elbow up, ball by the ear
@@ -6358,6 +6417,10 @@ function hintText(){
   if (P.phase === 'kick' && HUMAN === P.def && P.ret && !P.kick.onside) return (P.fairSig ? 'FAIR CATCH signaled — ' + (pad ? 'Ⓨ' : 'F') + ' to wave it off' : (pad ? 'Ⓨ' : 'F') + ' signal fair catch · or return it when it lands');
   if (P.phase === 'kick' && P.kick.type === 'fg' && HUMAN === P.def && P.human) return 'Rush the kick! ' + (pad ? 'Ⓑ' : 'Space') + ' dives to block it · ' + (pad ? 'RT' : 'Shift') + ' sprint';
   if (P.phase === 'kick') return P.human === P.ret ? 'The returner gets under the ball — you take over when it lands' : (pad ? 'Ⓐ switch player · RT sprint' : 'Q switch player · Shift sprint');
+  if (P.phase === 'live' && b.state === 'air' && h){
+    if (h.team === b.team) return pad ? 'Ball in the air: Ⓐ possession catch · Ⓨ high-point it · Ⓧ catch and run' : 'Ball in the air: Space possession catch · F high-point it · E catch and run';
+    return pad ? 'Ⓐ switch to the defender nearest the ball · Ⓨ go up for the pick · Ⓧ swat it · time it as the ball arrives' : 'Q switch to the nearest defender · F go up for the pick · E swat it · time it as the ball arrives';
+  }
   if (h && car === h && h === P.qb && h.team === P.off && !isRunPhase())
     return IN.touch ? 'Tap a receiver to throw to him, or use the buttons · left thumb moves the QB' : pad ? 'Pass: Ⓧ left WR · Ⓨ slot · Ⓑ right WR · Ⓐ RB · RB TE · LT pump fake · hold RT bullet · hold LB lob' : 'Pass: 1 left WR · 2 slot · 3 right WR · 4 RB · 5 TE · Shift sprint · arrows/WASD move · Q pump fake';
   if (h && car === h) return (h.pos === 'QB' ? (pad ? 'Ⓨ slide · ' : 'F slide · ') : '') + (pad ? 'Ⓐ juke · RT sprint' : 'Space juke · Shift sprint');
