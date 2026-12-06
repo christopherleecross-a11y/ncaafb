@@ -114,6 +114,7 @@
     <div id="xboxTip">On Xbox: press and hold the ☰ Menu button and choose game controls so the controller plays the game instead of moving the pointer. D-pad + Ⓐ work in these menus too.</div>
     <section id="secMain">
       <div class="menu">
+        <button class="mbtn" id="goResume" hidden><b>Resume game</b><small></small></button>
         <button class="mbtn" id="goEx"><b>Exhibition</b><small>Any two teams, one game</small></button>
         <button class="mbtn" id="goBowl"><b>Bowl Season</b><small>This year's real bowl games and the College Football Playoff</small></button>
         <button class="mbtn" id="goSeason"><b>Season</b><small>12 games, title game, then bowls and the playoff</small></button>
@@ -3700,7 +3701,7 @@ function afterPlay(){
   G.untimed = !!G.untimedNext; G.untimedNext = false;
   if (G.ot){ if (otAfterPlay()) return; nextCall(); return; }
   if (G.clock <= 0 && !G.untimed && !endQuarter()) return;
-  if (G.mode === 'half') return;
+  if (G.mode === 'half'){ autosave(); return; }
   nextCall();
 }
 function endQuarter(){
@@ -3750,6 +3751,7 @@ function useTimeout(t){
   return true;
 }
 function nextCall(){
+  autosave();
   if (G.pendingPAT !== null && G.pendingPAT !== undefined){
     const t = G.pendingPAT; G.pendingPAT = null;
     if (isHum(t)){ if (TWO) HUMAN = t; showChoice('pat'); return; }
@@ -4249,14 +4251,59 @@ function startDemo(){
   G.demo = true; TWO = false; HUMAN = -1; G.qlen = 90; G.paused = false; G.ctx = Object.assign({type:'demo'}, siteFor(a, b) || {}); G.replay = null; G.weather = pickWeather(climateFor(G.ctx, a), gameDate(G.ctx)); WX.length = 0;
   resetGame(); G.msgT = 0; nextCall();
 }
+
+// ================================================================== autosave: a phone may throw the page away while you're in another app
+// The game is saved between plays; when the page comes back fresh, the main menu offers to pick it up at the next snap.
+const RKEY = 'gridironSaturday.resume';
+const NOSAVE = new Set(['tm', 'refs', 'refP', 'crew', 'lower', 'tick', 'cel', 'bench', 'benchKey', 'pg', 'post', 'replay', 'coach', 'uniC', 'crowdCv', 'crowdKey', 'turfPat',
+  'vigCv', 'vigKey', 'flags', 'hls', 'qcard', 'bpop', 'catchCue', 'lastPotg', 'hs', 'msg', 'sub', 'msgT', 'section', 'bowlSel', 'edTeam', 'fps', 'lowFx', 'paused', 'demo']);
+function autosave(){
+  if (G.demo || NET.on || !G.tm[0] || G.mode === 'over') return;
+  try {
+    const seen = new WeakSet();
+    const g = JSON.stringify(G, function(k, v){ if (this === G && NOSAVE.has(k)) return undefined; if (v && typeof v === 'object'){ if (seen.has(v)) return undefined; seen.add(v); } return v; });
+    localStorage.setItem(RKEY, JSON.stringify({v:1, at:Date.now(), G:g, HUMAN, TWO, names:[G.tm[0].name, G.tm[1].name]}));
+  } catch(e){}
+}
+function clearSave(){ try { localStorage.removeItem(RKEY); } catch(e){} }
+function savedGame(){
+  try { const sv = JSON.parse(localStorage.getItem(RKEY)); if (!sv || sv.v !== 1 || Date.now() - sv.at > 7*86400e3) return null;
+    const g = JSON.parse(sv.G); if (!g.tid || !L()[g.tid[0]] || !L()[g.tid[1]] || L()[g.tid[0]].name !== sv.names[0] || L()[g.tid[1]].name !== sv.names[1]) return null;
+    sv.g = g; return sv; } catch(e){ return null; }
+}
+function resumeLabel(sv){
+  const g = sv.g, q = g.ot ? 'OT' : ['', '1st', '2nd', '3rd', '4th'][g.quarter] || '', c = Math.max(0, Math.ceil(g.clock || 0));
+  return esc(sv.names[1]) + ' ' + g.score[1] + ' at ' + esc(sv.names[0]) + ' ' + g.score[0] + ' · ' + q + (g.ot ? '' : ' ' + Math.floor(c/60) + ':' + String(c % 60).padStart(2, '0'));
+}
+function refreshResume(){
+  const b = $('goResume'); if (!b) return; const sv = savedGame();
+  b.hidden = !sv; if (sv) b.innerHTML = '<b>Resume game</b><small>' + resumeLabel(sv) + '</small>';
+}
+function resumeGame(){
+  const sv = savedGame(); if (!sv){ refreshResume(); return; }
+  ensureAudio(); startCrowd(); setCrowd(true); setEmu('gamepad');
+  D = DIFF[S.diff] || DIFF.varsity;
+  Object.assign(G, sv.g);
+  G.tm = [L()[G.tid[0]], L()[G.tid[1]]]; TWO = !!sv.TWO; HUMAN = sv.HUMAN;
+  G.demo = false; G.paused = false; G.replay = null; G.uniC = {}; G.refs = null; G.refP = null; G.crew = null; G.lower = null; G.cel = null; G.pg = null; G.post = null; G.hs = null;
+  G.hls = []; G.flags = []; G.coach = null; G.qcard = null; G.bpop = null; G.party = 0; G.benchKey = null; G.crowdKey = null; G.msgT = 0; WX.length = 0; P = null;
+  show('title', false); show('over', false); show('pause', false);
+  annStop(); ANN.q = []; bandStop(); bandPrepare();
+  try { buildTicker(); } catch(e){ G.tick = null; }
+  if (G.mode === 'half' || G.mode === 'pregame') G.mode = 'call';
+  flash('GAME RESUMED', resumeLabel(sv).replace(/&amp;/g, '&'), 2.4);
+  say('And we are back. ' + scoreLine(), 0, 1);
+  nextCall();
+}
 function toTitle(sec){
   if (NET.on || NET.conn || NET.peer) netClose(true);
   setCrowd(false); annStop(); ANN.q = []; bandStop();
   show('over', false); show('pause', false); show('playcall', false); show('title', true);
-  setEmu('mouse'); section(sec || 'Main'); startDemo();
+  setEmu('mouse'); section(sec || 'Main'); startDemo(); refreshResume();
 }
 function gameOver(){
   if (G.demo){ startDemo(); return; }
+  clearSave();
   G.mode = 'over';
   const [a, b] = G.score;
   { const w = a === b ? -1 : a > b ? 0 : 1; say(w < 0 ? 'And this one ends in a tie, ' + a + ' to ' + b + '.' : 'That will do it! ' + tname(w) + ' wins it' + (G.ot ? ' in ' + otWords(G.otP) : '') + ', ' + Math.max(a, b) + ' to ' + Math.min(a, b) + '!', 0, 2);
@@ -4750,6 +4797,7 @@ function refreshEditor(){
   }).join('');
 }
 function initMenus(){
+  $('goResume').addEventListener('click', resumeGame); refreshResume();
   $('goEx').addEventListener('click', () => section('Ex'));
   $('goSeason').addEventListener('click', () => section('Season'));
   $('goBowl').addEventListener('click', () => section('Bowl'));
@@ -4804,7 +4852,11 @@ function initMenus(){
     armed = false; e.target.textContent = 'Reset all teams to default';
     S.league = defaultLeague(); S.season = null; saveS(); refreshEditor();
   });
-  $('resumeBtn').addEventListener('click', () => { G.paused = false; show('pause', false); });
+  $('resumeBtn').addEventListener('click', () => { G.paused = false; show('pause', false); annPause(false); });
+  const away = () => { if (G.demo || NET.on || !(G.mode === 'play' || G.mode === 'call') || G.paused) return; autosave(); G.paused = true; try { annPause(true); $('pauseBox').innerHTML = boxHTML(); } catch(e){} show('pause', true); };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) away(); });
+  window.addEventListener('pagehide', away);
+  $('quitBtn').addEventListener('click', () => { clearSave(); refreshResume(); }, true);
   $('quitBtn').addEventListener('click', () => toTitle(G.ctx.type === 'season' ? 'Season' : G.ctx.type === 'bowl' ? 'Bowl' : 'Main'));
   $('againBtn').addEventListener('click', overContinue);
   $('qlen').value = String(S.qlen); $('diff').value = S.diff; $('weather').value = S.weather || 'clear'; $('announce').value = S.announce || 'voice'; $('band').value = S.band || 'on'; $('gfx').value = S.gfx || 'auto'; $('view').value = S.view || 'tv';
